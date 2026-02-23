@@ -22,14 +22,12 @@ serve(async (req) => {
     if (!res.ok) throw new Error(`Gamma API error: ${res.status}`);
     const allMarkets = await res.json();
 
-    // Filter for Bitcoin 5-minute markets
+    // Filter for any Bitcoin-related markets
     const btcMarkets = allMarkets.filter((m: any) => {
       const q = (m.question || '').toLowerCase();
       const desc = (m.description || '').toLowerCase();
       const combined = q + ' ' + desc;
-      const isBtc = combined.includes('bitcoin') || combined.includes('btc');
-      const is5min = combined.includes('5 min') || combined.includes('5-min') || combined.includes('five min');
-      return isBtc && is5min;
+      return combined.includes('bitcoin') || combined.includes('btc');
     });
 
     const markets = btcMarkets.map((m: any) => ({
