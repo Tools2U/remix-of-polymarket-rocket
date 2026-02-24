@@ -3,9 +3,10 @@ import TopBar from "@/components/dashboard/TopBar";
 import StrategyCard from "@/components/dashboard/StrategyCard";
 import BacktestTab from "@/components/dashboard/BacktestTab";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
+import { motion } from "framer-motion";
 
 const Index = () => {
-  const { marketData, strategies, toggleStrategy, polymarkets, dataStatus } = useTradingData();
+  const { marketData, strategies, toggleStrategy, polymarkets, dataStatus, apiStatus } = useTradingData();
 
   return (
     <div className="min-h-screen flex flex-col bg-background relative">
@@ -14,6 +15,33 @@ const Index = () => {
       <TopBar marketData={marketData} totalPnl={0} />
 
       <main className="flex-1 p-4 space-y-4 relative z-10">
+        {/* API Status Banner */}
+        {apiStatus === "awaiting_keys" && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="rounded-lg border border-[hsl(var(--warning))] bg-muted p-3 text-xs font-mono flex items-center gap-3"
+          >
+            <span className="text-lg">🔑</span>
+            <div>
+              <span className="text-[hsl(var(--warning))] font-semibold">API Keys Required</span>
+              <span className="text-muted-foreground ml-2">
+                Add POLYMARKET_API_KEY, POLYMARKET_API_SECRET, POLYMARKET_API_PASSPHRASE to enable live trading. Backtesting works without keys.
+              </span>
+            </div>
+          </motion.div>
+        )}
+        {apiStatus === "connected" && (
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            className="rounded-lg border border-[hsl(var(--profit))] bg-muted p-3 text-xs font-mono flex items-center gap-3"
+          >
+            <span className="text-lg">✅</span>
+            <span className="text-[hsl(var(--profit))] font-semibold">Connected to Polymarket CLOB — Live trading enabled</span>
+          </motion.div>
+        )}
+
         <Tabs defaultValue="backtest" className="w-full">
           <TabsList className="bg-card border border-border">
             <TabsTrigger value="dashboard" className="font-mono text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
@@ -25,7 +53,7 @@ const Index = () => {
           </TabsList>
 
           <TabsContent value="dashboard" className="space-y-4">
-            {/* Strategy cards — real status, no fake trades */}
+            {/* Strategy cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               {strategies.map((s) => (
                 <StrategyCard key={s.id} strategy={s} onToggle={toggleStrategy} />
@@ -60,15 +88,11 @@ const Index = () => {
 
             {polymarkets.length === 0 && (
               <div className="rounded-lg border border-border bg-card p-8 text-center text-muted-foreground font-mono text-sm">
-                <div className="text-3xl mb-3">🔌</div>
-                <div>Waiting for live Polymarket data...</div>
-                <div className="text-xs mt-1">Strategies will activate once API keys are configured</div>
+                <div className="text-3xl mb-3">📡</div>
+                <div>No active BTC markets found on Polymarket</div>
+                <div className="text-xs mt-1">Markets appear here automatically when available</div>
               </div>
             )}
-
-            <div className="text-center text-xs text-muted-foreground font-mono py-2 bg-muted rounded-lg p-3">
-              ⚠️ Live trading requires API keys. Add your Polymarket CLOB credentials to enable real order placement.
-            </div>
           </TabsContent>
 
           <TabsContent value="backtest">
@@ -77,7 +101,7 @@ const Index = () => {
         </Tabs>
 
         <div className="text-center text-xs text-muted-foreground font-mono py-2">
-          PolyRocket-5M © 2026 — Real data, real strategies, real backtests 🚀
+          PolyRocket-5M © 2026 — Real data · Real strategies · Your funds, your responsibility 🚀
         </div>
       </main>
     </div>
