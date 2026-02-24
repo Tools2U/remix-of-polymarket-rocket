@@ -1,1 +1,10 @@
 project_id = "ldgrrwncvghoesqcmrvb"
+
+[functions.btc-price]
+verify_jwt = false
+
+[functions.polymarket-markets]
+verify_jwt = false
+
+[functions.backtest]
+verify_jwt = false

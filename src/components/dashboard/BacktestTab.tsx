@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { motion, AnimatePresence } from "framer-motion";
@@ -56,6 +56,7 @@ const BacktestTab = () => {
   const [error, setError] = useState<string | null>(null);
   const [selectedDays, setSelectedDays] = useState(30);
   const [selectedStrategy, setSelectedStrategy] = useState<string | null>(null);
+  const hasAutoRun = useRef(false);
 
   const runBacktest = async (days: number) => {
     setLoading(true);
@@ -73,6 +74,14 @@ const BacktestTab = () => {
       setLoading(false);
     }
   };
+
+  // Auto-run 30D backtest on mount
+  useEffect(() => {
+    if (!hasAutoRun.current) {
+      hasAutoRun.current = true;
+      runBacktest(30);
+    }
+  }, []);
 
   // Merge equity curves for overlay chart
   const mergedCurve = () => {
@@ -109,7 +118,7 @@ const BacktestTab = () => {
         ))}
         {loading && (
           <span className="text-xs text-muted-foreground font-mono animate-pulse ml-2">
-            ⏳ Fetching candles & running strategies...
+            ⏳ Fetching {selectedDays}D of real 5-min BTC candles from Binance...
           </span>
         )}
       </div>
@@ -120,7 +129,7 @@ const BacktestTab = () => {
         </div>
       )}
 
-      {results && (
+      {results && !loading && (
         <AnimatePresence mode="wait">
           <motion.div
             key={selectedDays}
@@ -130,10 +139,10 @@ const BacktestTab = () => {
           >
             {/* Summary bar */}
             <div className="text-xs text-muted-foreground font-mono bg-muted rounded-lg p-2 flex gap-4 flex-wrap">
-              <span>📊 {results.candleCount.toLocaleString()} candles</span>
+              <span>📊 {results.candleCount.toLocaleString()} real candles</span>
               <span>📅 {new Date(results.startDate).toLocaleDateString()} → {new Date(results.endDate).toLocaleDateString()}</span>
               <span>🕐 5-min intervals</span>
-              <span>₿ BTCUSDT</span>
+              <span>₿ BTCUSDT (Binance)</span>
             </div>
 
             {/* Strategy cards */}
@@ -258,7 +267,7 @@ const BacktestTab = () => {
                 className="rounded-lg border border-border bg-card p-4"
               >
                 <h3 className="text-sm font-semibold text-foreground font-[Space_Grotesk] mb-3 flex items-center gap-2">
-                  📋 {selected.emoji} {selected.name} — Last {selected.trades.length} Trades
+                  📋 {selected.emoji} {selected.name} — Last {selected.trades.length} Trades (Real Candle Data)
                 </h3>
                 <div className="overflow-auto max-h-[250px]">
                   <table className="w-full text-xs font-mono">
@@ -303,11 +312,11 @@ const BacktestTab = () => {
         </AnimatePresence>
       )}
 
-      {!results && !loading && (
+      {loading && !results && (
         <div className="text-center py-16 text-muted-foreground font-mono text-sm">
-          <div className="text-4xl mb-4">🧪</div>
-          <div>Select a period above to backtest all 4 strategies</div>
-          <div className="text-xs mt-1">against real historical BTC 5-min candles from Binance</div>
+          <div className="text-4xl mb-4 animate-pulse">⏳</div>
+          <div>Running 30D backtest on real Binance candles...</div>
+          <div className="text-xs mt-1">Fetching ~8,640 five-minute candles</div>
         </div>
       )}
     </div>
