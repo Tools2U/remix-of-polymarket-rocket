@@ -2,7 +2,7 @@ import { serve } from "https://deno.land/std@0.168.0/http/server.ts";
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
 };
 
 interface Candle {
@@ -40,6 +40,14 @@ interface StrategyResult {
   trades: TradeResult[];
 }
 
+// Fixed position size per strategy — no randomness
+const POSITION_SIZE = {
+  arb_god: 200,
+  latency_sniper: 250,
+  momentum_moon: 200,
+  maker_chad: 300,
+};
+
 // Fetch candles from Binance in batches
 async function fetchCandles(symbol: string, interval: string, days: number): Promise<Candle[]> {
   const allCandles: Candle[] = [];
@@ -70,7 +78,6 @@ async function fetchCandles(symbol: string, interval: string, days: number): Pro
     }
 
     currentStart = data[data.length - 1][0] + 1;
-    // Rate limit: Binance allows 1200 req/min, be safe
     if (currentStart < endTime) {
       await new Promise(r => setTimeout(r, 100));
     }
@@ -83,8 +90,9 @@ async function fetchCandles(symbol: string, interval: string, days: number): Pro
 function runArbGod(candles: Candle[]): TradeResult[] {
   const trades: TradeResult[] = [];
   const lookback = 5;
-  const entryThreshold = -0.001; // price dips 0.1% below average
-  const exitThreshold = 0.0005; // recover 0.05%
+  const entryThreshold = -0.001;
+  const exitThreshold = 0.0005;
+  const size = POSITION_SIZE.arb_god;
   let position: { entryPrice: number; entryTime: number; side: "YES" | "NO" } | null = null;
 
   for (let i = lookback; i < candles.length; i++) {
@@ -95,7 +103,6 @@ function runArbGod(candles: Candle[]): TradeResult[] {
       position = { entryPrice: candles[i].close, entryTime: candles[i].openTime, side: "YES" };
     } else if (position && deviation > exitThreshold) {
       const pnlPct = (candles[i].close - position.entryPrice) / position.entryPrice;
-      const size = 100 + Math.random() * 400;
       trades.push({
         entryTime: position.entryTime,
         exitTime: candles[i].openTime,
@@ -111,10 +118,11 @@ function runArbGod(candles: Candle[]): TradeResult[] {
   return trades;
 }
 
-// Strategy 2: Chainlink Latency Sniper — momentum in last 2 candles with volume spike
+// Strategy 2: Chainlink Latency Sniper — momentum + volume spike
 function runLatencySniper(candles: Candle[]): TradeResult[] {
   const trades: TradeResult[] = [];
   const volLookback = 20;
+  const size = POSITION_SIZE.latency_sniper;
   let position: { entryPrice: number; entryTime: number; side: "YES" | "NO" } | null = null;
 
   for (let i = volLookback; i < candles.length - 1; i++) {
@@ -125,11 +133,9 @@ function runLatencySniper(candles: Candle[]): TradeResult[] {
     if (!position && volSpike && momentum) {
       position = { entryPrice: candles[i].close, entryTime: candles[i].openTime, side: "YES" };
     } else if (position) {
-      // Exit after 3 candles (15 min)
       const holdCandles = Math.floor((candles[i].openTime - position.entryTime) / (5 * 60 * 1000));
       if (holdCandles >= 3) {
         const pnlPct = (candles[i].close - position.entryPrice) / position.entryPrice;
-        const size = 150 + Math.random() * 350;
         trades.push({
           entryTime: position.entryTime,
           exitTime: candles[i].openTime,
@@ -146,10 +152,11 @@ function runLatencySniper(candles: Candle[]): TradeResult[] {
   return trades;
 }
 
-// Strategy 3: Binance Momentum Moon — ride strong 5-min candle breakouts
+// Strategy 3: Binance Momentum Moon — breakout trading
 function runMomentumMoon(candles: Candle[]): TradeResult[] {
   const trades: TradeResult[] = [];
-  const lookback = 12; // 1 hour of candles for range
+  const lookback = 12;
+  const size = POSITION_SIZE.momentum_moon;
   let position: { entryPrice: number; entryTime: number; side: "YES" | "NO"; stopLoss: number } | null = null;
 
   for (let i = lookback; i < candles.length; i++) {
@@ -158,7 +165,6 @@ function runMomentumMoon(candles: Candle[]): TradeResult[] {
     const range = recentHigh - recentLow;
 
     if (!position && candles[i].close > recentHigh && range > 0) {
-      // Breakout above range
       position = {
         entryPrice: candles[i].close,
         entryTime: candles[i].openTime,
@@ -166,7 +172,6 @@ function runMomentumMoon(candles: Candle[]): TradeResult[] {
         stopLoss: candles[i].close - range * 0.5,
       };
     } else if (!position && candles[i].close < recentLow && range > 0) {
-      // Breakdown below range
       position = {
         entryPrice: candles[i].close,
         entryTime: candles[i].openTime,
@@ -184,7 +189,6 @@ function runMomentumMoon(candles: Candle[]): TradeResult[] {
         const pnlPct = position.side === "YES"
           ? (exitPrice - position.entryPrice) / position.entryPrice
           : (position.entryPrice - exitPrice) / position.entryPrice;
-        const size = 100 + Math.random() * 300;
         trades.push({
           entryTime: position.entryTime,
           exitTime: candles[i].openTime,
@@ -201,10 +205,11 @@ function runMomentumMoon(candles: Candle[]): TradeResult[] {
   return trades;
 }
 
-// Strategy 4: Maker Rebate Chad — mean reversion with tight bands
+// Strategy 4: Maker Rebate Chad — mean reversion with Bollinger bands
 function runMakerChad(candles: Candle[]): TradeResult[] {
   const trades: TradeResult[] = [];
   const lookback = 20;
+  const size = POSITION_SIZE.maker_chad;
   let position: { entryPrice: number; entryTime: number; side: "YES" | "NO" } | null = null;
 
   for (let i = lookback; i < candles.length; i++) {
@@ -214,10 +219,8 @@ function runMakerChad(candles: Candle[]): TradeResult[] {
     const zScore = (candles[i].close - mean) / (stdDev || 1);
 
     if (!position && zScore < -1.5) {
-      // Oversold — buy
       position = { entryPrice: candles[i].close, entryTime: candles[i].openTime, side: "YES" };
     } else if (!position && zScore > 1.5) {
-      // Overbought — short
       position = { entryPrice: candles[i].close, entryTime: candles[i].openTime, side: "NO" };
     } else if (position) {
       const revertedToMean = Math.abs((candles[i].close - mean) / (stdDev || 1)) < 0.3;
@@ -227,7 +230,6 @@ function runMakerChad(candles: Candle[]): TradeResult[] {
         const pnlPct = position.side === "YES"
           ? (candles[i].close - position.entryPrice) / position.entryPrice
           : (position.entryPrice - candles[i].close) / position.entryPrice;
-        const size = 200 + Math.random() * 300;
         trades.push({
           entryTime: position.entryTime,
           exitTime: candles[i].openTime,
@@ -259,9 +261,8 @@ function calculateStats(trades: TradeResult[], strategyId: string, name: string,
   const totalPnl = pnls.reduce((s, p) => s + p, 0);
   const avgPnl = totalPnl / trades.length;
   const stdPnl = Math.sqrt(pnls.reduce((s, p) => s + (p - avgPnl) ** 2, 0) / trades.length);
-  const sharpe = stdPnl > 0 ? (avgPnl / stdPnl) * Math.sqrt(252 * 12) : 0; // annualized
+  const sharpe = stdPnl > 0 ? (avgPnl / stdPnl) * Math.sqrt(252 * 12) : 0;
 
-  // Equity curve & max drawdown
   let equity = 0;
   let peak = 0;
   let maxDrawdown = 0;
@@ -275,7 +276,6 @@ function calculateStats(trades: TradeResult[], strategyId: string, name: string,
     equityCurve.push({ time: t.exitTime, equity: +equity.toFixed(2) });
   }
 
-  // Sample equity curve to max 200 points for frontend
   const sampled = equityCurve.length > 200
     ? equityCurve.filter((_, i) => i % Math.ceil(equityCurve.length / 200) === 0)
     : equityCurve;
@@ -293,7 +293,7 @@ function calculateStats(trades: TradeResult[], strategyId: string, name: string,
     bestTrade: +Math.max(...pnls).toFixed(2),
     worstTrade: +Math.min(...pnls).toFixed(2),
     equityCurve: sampled,
-    trades: trades.slice(-50), // last 50 trades for display
+    trades: trades.slice(-50),
   };
 }
 
@@ -310,7 +310,6 @@ serve(async (req) => {
     const candles = await fetchCandles("BTCUSDT", "5m", clampedDays);
     console.log(`Fetched ${candles.length} candles`);
 
-    // Run all strategies
     const results: StrategyResult[] = [
       calculateStats(runArbGod(candles), "arb_god", "Sum<1 Arb God", "⚡"),
       calculateStats(runLatencySniper(candles), "latency_sniper", "Chainlink Latency Sniper", "🎯"),
