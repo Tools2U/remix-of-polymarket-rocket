@@ -1,4 +1,4 @@
-import { type Trade, type StrategyName, getRandomDadJoke } from "@/lib/mock-data";
+import { type Trade, type StrategyName } from "@/lib/mock-data";
 import {
   Table,
   TableBody,
@@ -45,7 +45,7 @@ const TradeHistory = ({ trades }: TradeHistoryProps) => {
                 animate={{ opacity: 1, x: 0, backgroundColor: "transparent" }}
                 transition={{ duration: 0.5 }}
                 className="border-border text-xs font-mono group"
-                title={trade.pnl > 0 ? `🚀 ${getRandomDadJoke()}` : ""}
+                title=""
               >
                 <TableCell className="text-muted-foreground py-2">{trade.id}</TableCell>
                 <TableCell className="text-muted-foreground py-2">

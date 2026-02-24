@@ -1,10 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
-  Trade,
   MarketData,
   Strategy,
   STRATEGIES,
-  generateTrade,
 } from "@/lib/mock-data";
 import { supabase } from "@/integrations/supabase/client";
 
@@ -22,7 +20,6 @@ interface PolymarketMarket {
 }
 
 export const useTradingData = () => {
-  const [trades, setTrades] = useState<Trade[]>([]);
   const [marketData, setMarketData] = useState<MarketData>({
     btcPrice: 0,
     btcDelta: 0,
@@ -31,11 +28,8 @@ export const useTradingData = () => {
     latencyMs: 0,
   });
   const [strategies, setStrategies] = useState<Strategy[]>(STRATEGIES);
-  const [totalPnl, setTotalPnl] = useState(0);
-  const [pnlHistory, setPnlHistory] = useState<{ time: string; pnl: number }[]>([]);
   const [polymarkets, setPolymarkets] = useState<PolymarketMarket[]>([]);
   const [dataStatus, setDataStatus] = useState<"loading" | "live" | "error">("loading");
-  const runningPnl = useRef(0);
   const prevBtcPrice = useRef(0);
 
   // Fetch real BTC price from Binance via edge function
@@ -67,7 +61,7 @@ export const useTradingData = () => {
     };
 
     fetchBtcPrice();
-    const interval = setInterval(fetchBtcPrice, 3000); // Poll every 3s
+    const interval = setInterval(fetchBtcPrice, 3000);
     return () => clearInterval(interval);
   }, []);
 
@@ -89,40 +83,9 @@ export const useTradingData = () => {
     };
 
     fetchMarkets();
-    const interval = setInterval(fetchMarkets, 15000); // Poll every 15s
+    const interval = setInterval(fetchMarkets, 15000);
     return () => clearInterval(interval);
   }, []);
-
-  // Simulate trades (strategies are still simulated since we're not placing real orders)
-  useEffect(() => {
-    const interval = setInterval(() => {
-      const trade = generateTrade();
-      // Use real Polymarket market names if available
-      if (polymarkets.length > 0) {
-        const randomMarket = polymarkets[Math.floor(Math.random() * polymarkets.length)];
-        trade.market = randomMarket.question;
-      }
-      runningPnl.current += trade.pnl;
-
-      setTrades((prev) => [trade, ...prev].slice(0, 100));
-      setTotalPnl(+runningPnl.current.toFixed(2));
-      setPnlHistory((prev) => {
-        const now = new Date();
-        const time = `${now.getHours().toString().padStart(2, "0")}:${now.getMinutes().toString().padStart(2, "0")}:${now.getSeconds().toString().padStart(2, "0")}`;
-        return [...prev, { time, pnl: +runningPnl.current.toFixed(2) }].slice(-60);
-      });
-
-      setStrategies((prev) =>
-        prev.map((s) =>
-          s.id === trade.strategy
-            ? { ...s, tradesCount: s.tradesCount + 1, totalPnl: +(s.totalPnl + trade.pnl).toFixed(2) }
-            : s
-        )
-      );
-    }, 2000 + Math.random() * 2000);
-
-    return () => clearInterval(interval);
-  }, [polymarkets]);
 
   const toggleStrategy = useCallback((id: string) => {
     setStrategies((prev) =>
@@ -134,5 +97,5 @@ export const useTradingData = () => {
     );
   }, []);
 
-  return { trades, marketData, strategies, totalPnl, pnlHistory, toggleStrategy, polymarkets, dataStatus };
+  return { marketData, strategies, toggleStrategy, polymarkets, dataStatus };
 };
