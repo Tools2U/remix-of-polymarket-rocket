@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from "react";
+import { forwardRef, useState, useEffect, useRef } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import { Button } from "@/components/ui/button";
 import { motion, AnimatePresence } from "framer-motion";
@@ -48,9 +48,9 @@ const PERIOD_OPTIONS = [
   { label: "1Y", days: 365 },
 ];
 
-const COLORS = ["hsl(var(--profit))", "hsl(var(--chart-2))", "hsl(var(--warning))", "hsl(var(--chart-4))"];
+const COLORS = ["hsl(var(--profit))", "hsl(var(--chart-2, 200 80% 60%))", "hsl(var(--warning))", "hsl(var(--chart-4, 280 70% 60%))"];
 
-const BacktestTab = () => {
+const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
   const [results, setResults] = useState<BacktestResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,7 +100,7 @@ const BacktestTab = () => {
   const selected = results?.strategies.find(s => s.id === selectedStrategy);
 
   return (
-    <div className="space-y-4">
+    <div ref={ref} className="space-y-4">
       {/* Controls */}
       <div className="flex items-center gap-3 flex-wrap">
         <span className="text-sm text-muted-foreground font-mono">Period:</span>
@@ -321,6 +321,8 @@ const BacktestTab = () => {
       )}
     </div>
   );
-};
+});
+
+BacktestTab.displayName = "BacktestTab";
 
 export default BacktestTab;
