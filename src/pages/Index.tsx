@@ -1,18 +1,29 @@
 import { useTradingData } from "@/hooks/use-trading-data";
+import { usePaperTrading } from "@/hooks/use-paper-trading";
 import TopBar from "@/components/dashboard/TopBar";
 import StrategyCard from "@/components/dashboard/StrategyCard";
 import BacktestTab from "@/components/dashboard/BacktestTab";
+import PaperTradingTab from "@/components/dashboard/PaperTradingTab";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { motion } from "framer-motion";
 
 const Index = () => {
   const { marketData, strategies, toggleStrategy, polymarkets, dataStatus, apiStatus } = useTradingData();
+  const { portfolios, allTrades, totalPnl, totalEquity } = usePaperTrading(marketData.btcPrice, marketData.volume24h);
+
+  // Merge paper trading stats into strategy cards for live dashboard
+  const enrichedStrategies = strategies.map(s => ({
+    ...s,
+    totalPnl: portfolios[s.id]?.totalPnl ?? 0,
+    winRate: portfolios[s.id]?.winRate ?? 0,
+    tradesCount: portfolios[s.id]?.tradesCount ?? 0,
+  }));
 
   return (
     <div className="min-h-screen flex flex-col bg-background relative">
       <div className="fixed inset-0 scanline z-50" />
 
-      <TopBar marketData={marketData} totalPnl={0} />
+      <TopBar marketData={marketData} totalPnl={totalPnl} />
 
       <main className="flex-1 p-4 space-y-4 relative z-10">
         {/* API Status Banner */}
@@ -24,9 +35,9 @@ const Index = () => {
           >
             <span className="text-lg">🔑</span>
             <div>
-              <span className="text-[hsl(var(--warning))] font-semibold">API Keys Required</span>
+              <span className="text-[hsl(var(--warning))] font-semibold">API Keys Required for Live Trading</span>
               <span className="text-muted-foreground ml-2">
-                Add POLYMARKET_API_KEY, POLYMARKET_API_SECRET, POLYMARKET_API_PASSPHRASE to enable live trading. Backtesting works without keys.
+                Add POLYMARKET_API_KEY, POLYMARKET_API_SECRET, POLYMARKET_API_PASSPHRASE to enable live trading. Paper trading & backtesting work without keys.
               </span>
             </div>
           </motion.div>
@@ -42,20 +53,37 @@ const Index = () => {
           </motion.div>
         )}
 
-        <Tabs defaultValue="backtest" className="w-full">
+        <Tabs defaultValue="paper" className="w-full">
           <TabsList className="bg-card border border-border">
-            <TabsTrigger value="dashboard" className="font-mono text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
-              🚀 Live Dashboard
+            <TabsTrigger value="paper" className="font-mono text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+              📝 Paper Trading
             </TabsTrigger>
             <TabsTrigger value="backtest" className="font-mono text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
               🧪 Backtest Lab
             </TabsTrigger>
+            <TabsTrigger value="dashboard" className="font-mono text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+              🚀 Live Dashboard
+            </TabsTrigger>
           </TabsList>
 
+          <TabsContent value="paper">
+            <PaperTradingTab
+              portfolios={portfolios}
+              allTrades={allTrades}
+              totalPnl={totalPnl}
+              totalEquity={totalEquity}
+              btcPrice={marketData.btcPrice}
+            />
+          </TabsContent>
+
+          <TabsContent value="backtest">
+            <BacktestTab />
+          </TabsContent>
+
           <TabsContent value="dashboard" className="space-y-4">
-            {/* Strategy cards */}
+            {/* Strategy cards with paper trading stats */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-              {strategies.map((s) => (
+              {enrichedStrategies.map((s) => (
                 <StrategyCard key={s.id} strategy={s} onToggle={toggleStrategy} />
               ))}
             </div>
@@ -93,10 +121,6 @@ const Index = () => {
                 <div className="text-xs mt-1">Markets appear here automatically when available</div>
               </div>
             )}
-          </TabsContent>
-
-          <TabsContent value="backtest">
-            <BacktestTab />
           </TabsContent>
         </Tabs>
 
