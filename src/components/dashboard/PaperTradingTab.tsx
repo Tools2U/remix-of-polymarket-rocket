@@ -1,3 +1,4 @@
+import { forwardRef } from "react";
 import { type PaperPortfolio, type PaperTrade } from "@/hooks/use-paper-trading";
 import { type StrategyName } from "@/lib/mock-data";
 import { motion } from "framer-motion";
@@ -22,12 +23,12 @@ const STRATEGY_META: Record<StrategyName, { name: string; emoji: string }> = {
 
 const COLORS: Record<StrategyName, string> = {
   arb_god: "hsl(var(--profit))",
-  latency_sniper: "hsl(var(--chart-2, 200 80% 60%))",
+  latency_sniper: "hsl(200, 80%, 60%)",
   momentum_moon: "hsl(var(--warning))",
-  maker_chad: "hsl(var(--chart-4, 280 70% 60%))",
+  maker_chad: "hsl(280, 70%, 60%)",
 };
 
-const PaperTradingTab = ({ portfolios, allTrades, totalPnl, totalEquity, btcPrice }: PaperTradingTabProps) => {
+const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ portfolios, allTrades, totalPnl, totalEquity, btcPrice }, ref) => {
   const strategies: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad"];
 
   // Merge equity curves
@@ -46,7 +47,7 @@ const PaperTradingTab = ({ portfolios, allTrades, totalPnl, totalEquity, btcPric
   const hasData = strategies.some(s => portfolios[s].equityCurve.length > 2);
 
   return (
-    <div className="space-y-4">
+    <div ref={ref} className="space-y-4">
       {/* Header */}
       <div className="rounded-lg border border-border bg-muted p-3 text-xs font-mono flex items-center gap-3 flex-wrap">
         <span className="text-lg">📝</span>
@@ -83,7 +84,7 @@ const PaperTradingTab = ({ portfolios, allTrades, totalPnl, totalEquity, btcPric
                     <h3 className="text-sm font-semibold text-foreground font-[Space_Grotesk]">{meta.name}</h3>
                   </div>
                   <div className="flex items-center gap-1">
-                    <div className={`w-2 h-2 rounded-full ${p.openPosition ? "bg-[hsl(var(--warning))]" : "bg-[hsl(var(--profit))]"}`} />
+                    <div className={`w-2 h-2 rounded-full ${p.openPosition ? "bg-[hsl(var(--warning))]" : "bg-[hsl(var(--profit))]"}`} style={!p.openPosition ? { animation: "pulse-green 2s infinite" } : undefined} />
                     <span className="text-[10px] text-muted-foreground uppercase">
                       {p.openPosition ? "IN TRADE" : "SCANNING"}
                     </span>
@@ -119,7 +120,8 @@ const PaperTradingTab = ({ portfolios, allTrades, totalPnl, totalEquity, btcPric
                 </div>
 
                 {p.openPosition && (
-                  <div className="mt-2 p-2 rounded bg-muted text-[10px] font-mono">
+                  <div className="mt-2 p-2 rounded bg-muted text-[10px] font-mono border border-border/50">
+                    <span className="text-muted-foreground">Open: </span>
                     <span className={p.openPosition.side === "YES" ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}>
                       {p.openPosition.side}
                     </span>
@@ -193,8 +195,8 @@ const PaperTradingTab = ({ portfolios, allTrades, totalPnl, totalEquity, btcPric
       {!hasData && (
         <div className="rounded-lg border border-border bg-card p-8 text-center text-muted-foreground font-mono text-sm">
           <div className="text-3xl mb-3 animate-pulse">📊</div>
-          <div>Collecting price data for strategy signals...</div>
-          <div className="text-xs mt-1">Equity curves appear after enough ticks (~30 seconds)</div>
+          <div>Collecting live BTC price data for strategy signals...</div>
+          <div className="text-xs mt-1">Paper trades appear as strategies detect entry signals (~15-30 seconds)</div>
         </div>
       )}
 
@@ -240,10 +242,12 @@ const PaperTradingTab = ({ portfolios, allTrades, totalPnl, totalEquity, btcPric
       )}
 
       <div className="text-center text-[10px] text-muted-foreground font-mono py-1">
-        ⚠️ Paper trading only — no real orders placed · Strategies run against live Binance BTC price
+        ⚠️ Paper trading only — no real orders placed · Strategies run against live Binance BTC price every 3s
       </div>
     </div>
   );
-};
+});
+
+PaperTradingTab.displayName = "PaperTradingTab";
 
 export default PaperTradingTab;

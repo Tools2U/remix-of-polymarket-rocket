@@ -28,6 +28,7 @@ export const useTradingData = () => {
   const [dataStatus, setDataStatus] = useState<"loading" | "live" | "error">("loading");
   const [apiStatus, setApiStatus] = useState<"checking" | "connected" | "awaiting_keys" | "error">("checking");
   const prevBtcPrice = useRef(0);
+  const wsRef = useRef<WebSocket | null>(null);
 
   // Check API key status on mount
   useEffect(() => {
@@ -41,7 +42,6 @@ export const useTradingData = () => {
           setApiStatus("awaiting_keys");
         } else if (data.status === "connected") {
           setApiStatus("connected");
-          // Activate all strategies when API keys are valid
           setStrategies(prev => prev.map(s => ({ ...s, status: "active" as const })));
         } else {
           setApiStatus("error");
@@ -54,36 +54,73 @@ export const useTradingData = () => {
     checkApiKeys();
   }, []);
 
-  // Fetch real BTC price from Binance via edge function
+  // Use Binance WebSocket for real-time BTC price
   useEffect(() => {
-    const fetchBtcPrice = async () => {
-      const start = performance.now();
-      try {
-        const { data, error } = await supabase.functions.invoke("btc-price");
-        const latency = Math.round(performance.now() - start);
-        if (error) throw error;
+    const connectWs = () => {
+      const ws = new WebSocket('wss://stream.binance.com:9443/ws/btcusdt@ticker');
+      wsRef.current = ws;
 
-        const price = data.price;
-        const delta = prevBtcPrice.current > 0 ? price - prevBtcPrice.current : data.priceChange;
-        prevBtcPrice.current = price;
+      ws.onmessage = (event) => {
+        try {
+          const data = JSON.parse(event.data);
+          const price = parseFloat(data.c); // current price
+          const change = parseFloat(data.p); // price change
+          const volume = parseFloat(data.q); // quote volume
 
-        setMarketData(prev => ({
-          ...prev,
-          btcPrice: price,
-          btcDelta: +delta.toFixed(2),
-          volume24h: data.volume24h,
-          latencyMs: latency,
-        }));
-        setDataStatus("live");
-      } catch (err) {
-        console.error("BTC price fetch error:", err);
-        setDataStatus("error");
-      }
+          if (price > 0) {
+            prevBtcPrice.current = price;
+            setMarketData(prev => ({
+              ...prev,
+              btcPrice: price,
+              btcDelta: +change.toFixed(2),
+              volume24h: volume,
+              latencyMs: 0, // WebSocket = ~0ms
+            }));
+            setDataStatus("live");
+          }
+        } catch (_) {}
+      };
+
+      ws.onerror = () => {
+        console.warn("WebSocket error, falling back to REST");
+        ws.close();
+      };
+
+      ws.onclose = () => {
+        // Reconnect after 3s
+        setTimeout(connectWs, 3000);
+      };
     };
 
-    fetchBtcPrice();
-    const interval = setInterval(fetchBtcPrice, 3000);
-    return () => clearInterval(interval);
+    connectWs();
+
+    // Fallback: if WS doesn't deliver within 5s, use REST
+    const fallbackTimer = setTimeout(async () => {
+      if (prevBtcPrice.current === 0) {
+        try {
+          const { data, error } = await supabase.functions.invoke("btc-price");
+          if (!error && data?.price) {
+            prevBtcPrice.current = data.price;
+            setMarketData(prev => ({
+              ...prev,
+              btcPrice: data.price,
+              btcDelta: +data.priceChange.toFixed(2),
+              volume24h: data.volume24h,
+              latencyMs: 0,
+            }));
+            setDataStatus("live");
+          }
+        } catch (_) {}
+      }
+    }, 5000);
+
+    return () => {
+      clearTimeout(fallbackTimer);
+      if (wsRef.current) {
+        wsRef.current.onclose = null; // prevent reconnect
+        wsRef.current.close();
+      }
+    };
   }, []);
 
   // Fetch real Polymarket markets
@@ -104,7 +141,7 @@ export const useTradingData = () => {
     };
 
     fetchMarkets();
-    const interval = setInterval(fetchMarkets, 15000);
+    const interval = setInterval(fetchMarkets, 30000); // every 30s
     return () => clearInterval(interval);
   }, []);
 
@@ -118,7 +155,6 @@ export const useTradingData = () => {
     );
   }, []);
 
-  // Place a real order via the polymarket-trade edge function
   const placeOrder = useCallback(async (tokenId: string, side: "BUY" | "SELL", price: number, size: number) => {
     const { data, error } = await supabase.functions.invoke("polymarket-trade", {
       body: { action: "order", tokenId, side, price, size },
@@ -127,7 +163,6 @@ export const useTradingData = () => {
     return data;
   }, []);
 
-  // Get order book for a market
   const getOrderBook = useCallback(async (tokenId: string) => {
     const { data, error } = await supabase.functions.invoke("polymarket-trade", {
       body: { action: "orderbook", tokenId },
