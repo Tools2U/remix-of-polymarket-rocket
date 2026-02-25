@@ -1,3 +1,4 @@
+import { forwardRef } from "react";
 import { type Strategy } from "@/lib/mock-data";
 import { motion } from "framer-motion";
 import { Button } from "@/components/ui/button";
@@ -13,11 +14,12 @@ const statusColors: Record<Strategy["status"], string> = {
   cooldown: "bg-[hsl(var(--warning))]",
 };
 
-const StrategyCard = ({ strategy, onToggle }: StrategyCardProps) => {
+const StrategyCard = forwardRef<HTMLDivElement, StrategyCardProps>(({ strategy, onToggle }, ref) => {
   const pnlColor = strategy.totalPnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]";
 
   return (
     <motion.div
+      ref={ref}
       initial={{ opacity: 0, y: 20 }}
       animate={{ opacity: 1, y: 0 }}
       className="rounded-lg border border-border bg-card p-4 card-glow relative overflow-hidden"
@@ -75,6 +77,8 @@ const StrategyCard = ({ strategy, onToggle }: StrategyCardProps) => {
       </div>
     </motion.div>
   );
-};
+});
+
+StrategyCard.displayName = "StrategyCard";
 
 export default StrategyCard;
