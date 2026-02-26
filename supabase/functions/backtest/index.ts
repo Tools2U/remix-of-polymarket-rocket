@@ -40,24 +40,50 @@ interface StrategyResult {
   trades: TradeResult[];
 }
 
-// Fixed position size per strategy — no randomness
-const POSITION_SIZE = {
+const POSITION_SIZE: Record<string, number> = {
   arb_god: 200,
   latency_sniper: 250,
   momentum_moon: 200,
   maker_chad: 300,
 };
 
-// Fetch candles from Binance in batches
-async function fetchCandles(symbol: string, interval: string, days: number): Promise<Candle[]> {
+// Fetch hourly candles from CryptoCompare (no geo-restrictions, up to 2000 per call)
+async function fetchCandles(days: number): Promise<Candle[]> {
+  const limit = Math.min(days * 24, 2000);
+  const url = `https://min-api.cryptocompare.com/data/v2/histohour?fsym=BTC&tsym=USD&limit=${limit}`;
+  
+  console.log(`Fetching ${limit} hourly candles from CryptoCompare...`);
+  const res = await fetch(url);
+  if (!res.ok) {
+    const text = await res.text();
+    throw new Error(`CryptoCompare API error: ${res.status} - ${text}`);
+  }
+  
+  const data = await res.json();
+  if (data.Response === 'Error') {
+    throw new Error(`CryptoCompare error: ${data.Message}`);
+  }
+  
+  const rawCandles = data.Data?.Data || [];
+  return rawCandles.map((k: any) => ({
+    openTime: k.time * 1000,
+    open: k.open,
+    high: k.high,
+    low: k.low,
+    close: k.close,
+    volume: k.volumeto, // volume in USD
+  }));
+}
+
+// Fallback: try Binance if CryptoCompare fails
+async function fetchCandlesBinance(days: number): Promise<Candle[]> {
   const allCandles: Candle[] = [];
   const endTime = Date.now();
   const startTime = endTime - days * 24 * 60 * 60 * 1000;
   let currentStart = startTime;
-  const limit = 1000;
 
   while (currentStart < endTime) {
-    const url = `https://api.binance.com/api/v3/klines?symbol=${symbol}&interval=${interval}&startTime=${currentStart}&endTime=${endTime}&limit=${limit}`;
+    const url = `https://api.binance.com/api/v3/klines?symbol=BTCUSDT&interval=1h&startTime=${currentStart}&endTime=${endTime}&limit=1000`;
     const res = await fetch(url);
     if (!res.ok) {
       const text = await res.text();
@@ -76,22 +102,26 @@ async function fetchCandles(symbol: string, interval: string, days: number): Pro
         volume: parseFloat(k[5]),
       });
     }
-
     currentStart = data[data.length - 1][0] + 1;
-    if (currentStart < endTime) {
-      await new Promise(r => setTimeout(r, 100));
-    }
+    if (currentStart < endTime) await new Promise(r => setTimeout(r, 100));
   }
-
   return allCandles;
 }
 
-// Strategy 1: Sum<1 Arb God — Buy when price drops >0.1% from 5-candle avg, sell after recovery
+async function getCandles(days: number): Promise<Candle[]> {
+  try {
+    const candles = await fetchCandles(days);
+    if (candles.length > 10) return candles;
+  } catch (e) {
+    console.warn("CryptoCompare failed, trying Binance:", e);
+  }
+  return fetchCandlesBinance(days);
+}
+
+// Strategy 1: Arb God — mean reversion on 5-candle lookback
 function runArbGod(candles: Candle[]): TradeResult[] {
   const trades: TradeResult[] = [];
   const lookback = 5;
-  const entryThreshold = -0.001;
-  const exitThreshold = 0.0005;
   const size = POSITION_SIZE.arb_god;
   let position: { entryPrice: number; entryTime: number; side: "YES" | "NO" } | null = null;
 
@@ -99,18 +129,14 @@ function runArbGod(candles: Candle[]): TradeResult[] {
     const avg = candles.slice(i - lookback, i).reduce((s, c) => s + c.close, 0) / lookback;
     const deviation = (candles[i].close - avg) / avg;
 
-    if (!position && deviation < entryThreshold) {
+    if (!position && deviation < -0.003) {
       position = { entryPrice: candles[i].close, entryTime: candles[i].openTime, side: "YES" };
-    } else if (position && deviation > exitThreshold) {
+    } else if (position && deviation > 0.001) {
       const pnlPct = (candles[i].close - position.entryPrice) / position.entryPrice;
       trades.push({
-        entryTime: position.entryTime,
-        exitTime: candles[i].openTime,
-        side: position.side,
-        entryPrice: position.entryPrice,
-        exitPrice: candles[i].close,
-        size,
-        pnl: +(pnlPct * size).toFixed(2),
+        entryTime: position.entryTime, exitTime: candles[i].openTime,
+        side: position.side, entryPrice: position.entryPrice, exitPrice: candles[i].close,
+        size, pnl: +(pnlPct * size).toFixed(2),
       });
       position = null;
     }
@@ -118,7 +144,7 @@ function runArbGod(candles: Candle[]): TradeResult[] {
   return trades;
 }
 
-// Strategy 2: Chainlink Latency Sniper — momentum + volume spike
+// Strategy 2: Latency Sniper — volume spike + momentum
 function runLatencySniper(candles: Candle[]): TradeResult[] {
   const trades: TradeResult[] = [];
   const volLookback = 20;
@@ -133,17 +159,13 @@ function runLatencySniper(candles: Candle[]): TradeResult[] {
     if (!position && volSpike && momentum) {
       position = { entryPrice: candles[i].close, entryTime: candles[i].openTime, side: "YES" };
     } else if (position) {
-      const holdCandles = Math.floor((candles[i].openTime - position.entryTime) / (5 * 60 * 1000));
-      if (holdCandles >= 3) {
+      const holdHours = (candles[i].openTime - position.entryTime) / (60 * 60 * 1000);
+      if (holdHours >= 3) {
         const pnlPct = (candles[i].close - position.entryPrice) / position.entryPrice;
         trades.push({
-          entryTime: position.entryTime,
-          exitTime: candles[i].openTime,
-          side: position.side,
-          entryPrice: position.entryPrice,
-          exitPrice: candles[i].close,
-          size,
-          pnl: +(pnlPct * size).toFixed(2),
+          entryTime: position.entryTime, exitTime: candles[i].openTime,
+          side: position.side, entryPrice: position.entryPrice, exitPrice: candles[i].close,
+          size, pnl: +(pnlPct * size).toFixed(2),
         });
         position = null;
       }
@@ -152,7 +174,7 @@ function runLatencySniper(candles: Candle[]): TradeResult[] {
   return trades;
 }
 
-// Strategy 3: Binance Momentum Moon — breakout trading
+// Strategy 3: Momentum Moon — breakout trading
 function runMomentumMoon(candles: Candle[]): TradeResult[] {
   const trades: TradeResult[] = [];
   const lookback = 12;
@@ -165,38 +187,22 @@ function runMomentumMoon(candles: Candle[]): TradeResult[] {
     const range = recentHigh - recentLow;
 
     if (!position && candles[i].close > recentHigh && range > 0) {
-      position = {
-        entryPrice: candles[i].close,
-        entryTime: candles[i].openTime,
-        side: "YES",
-        stopLoss: candles[i].close - range * 0.5,
-      };
+      position = { entryPrice: candles[i].close, entryTime: candles[i].openTime, side: "YES", stopLoss: candles[i].close - range * 0.5 };
     } else if (!position && candles[i].close < recentLow && range > 0) {
-      position = {
-        entryPrice: candles[i].close,
-        entryTime: candles[i].openTime,
-        side: "NO",
-        stopLoss: candles[i].close + range * 0.5,
-      };
+      position = { entryPrice: candles[i].close, entryTime: candles[i].openTime, side: "NO", stopLoss: candles[i].close + range * 0.5 };
     } else if (position) {
-      const holdCandles = Math.floor((candles[i].openTime - position.entryTime) / (5 * 60 * 1000));
-      const hitStop = position.side === "YES"
-        ? candles[i].low <= position.stopLoss
-        : candles[i].high >= position.stopLoss;
+      const holdHours = (candles[i].openTime - position.entryTime) / (60 * 60 * 1000);
+      const hitStop = position.side === "YES" ? candles[i].low <= position.stopLoss : candles[i].high >= position.stopLoss;
 
-      if (hitStop || holdCandles >= 6) {
+      if (hitStop || holdHours >= 6) {
         const exitPrice = hitStop ? position.stopLoss : candles[i].close;
         const pnlPct = position.side === "YES"
           ? (exitPrice - position.entryPrice) / position.entryPrice
           : (position.entryPrice - exitPrice) / position.entryPrice;
         trades.push({
-          entryTime: position.entryTime,
-          exitTime: candles[i].openTime,
-          side: position.side,
-          entryPrice: position.entryPrice,
-          exitPrice,
-          size,
-          pnl: +(pnlPct * size).toFixed(2),
+          entryTime: position.entryTime, exitTime: candles[i].openTime,
+          side: position.side, entryPrice: position.entryPrice, exitPrice,
+          size, pnl: +(pnlPct * size).toFixed(2),
         });
         position = null;
       }
@@ -205,7 +211,7 @@ function runMomentumMoon(candles: Candle[]): TradeResult[] {
   return trades;
 }
 
-// Strategy 4: Maker Rebate Chad — mean reversion with Bollinger bands
+// Strategy 4: Maker Chad — Bollinger band mean reversion
 function runMakerChad(candles: Candle[]): TradeResult[] {
   const trades: TradeResult[] = [];
   const lookback = 20;
@@ -224,20 +230,16 @@ function runMakerChad(candles: Candle[]): TradeResult[] {
       position = { entryPrice: candles[i].close, entryTime: candles[i].openTime, side: "NO" };
     } else if (position) {
       const revertedToMean = Math.abs((candles[i].close - mean) / (stdDev || 1)) < 0.3;
-      const holdCandles = Math.floor((candles[i].openTime - position.entryTime) / (5 * 60 * 1000));
+      const holdHours = (candles[i].openTime - position.entryTime) / (60 * 60 * 1000);
 
-      if (revertedToMean || holdCandles >= 10) {
+      if (revertedToMean || holdHours >= 10) {
         const pnlPct = position.side === "YES"
           ? (candles[i].close - position.entryPrice) / position.entryPrice
           : (position.entryPrice - candles[i].close) / position.entryPrice;
         trades.push({
-          entryTime: position.entryTime,
-          exitTime: candles[i].openTime,
-          side: position.side,
-          entryPrice: position.entryPrice,
-          exitPrice: candles[i].close,
-          size,
-          pnl: +(pnlPct * size).toFixed(2),
+          entryTime: position.entryTime, exitTime: candles[i].openTime,
+          side: position.side, entryPrice: position.entryPrice, exitPrice: candles[i].close,
+          size, pnl: +(pnlPct * size).toFixed(2),
         });
         position = null;
       }
@@ -248,12 +250,7 @@ function runMakerChad(candles: Candle[]): TradeResult[] {
 
 function calculateStats(trades: TradeResult[], strategyId: string, name: string, emoji: string): StrategyResult {
   if (trades.length === 0) {
-    return {
-      id: strategyId, name, emoji,
-      totalPnl: 0, winRate: 0, tradeCount: 0, maxDrawdown: 0,
-      sharpeRatio: 0, avgTrade: 0, bestTrade: 0, worstTrade: 0,
-      equityCurve: [], trades: [],
-    };
+    return { id: strategyId, name, emoji, totalPnl: 0, winRate: 0, tradeCount: 0, maxDrawdown: 0, sharpeRatio: 0, avgTrade: 0, bestTrade: 0, worstTrade: 0, equityCurve: [], trades: [] };
   }
 
   const wins = trades.filter(t => t.pnl > 0).length;
@@ -261,11 +258,9 @@ function calculateStats(trades: TradeResult[], strategyId: string, name: string,
   const totalPnl = pnls.reduce((s, p) => s + p, 0);
   const avgPnl = totalPnl / trades.length;
   const stdPnl = Math.sqrt(pnls.reduce((s, p) => s + (p - avgPnl) ** 2, 0) / trades.length);
-  const sharpe = stdPnl > 0 ? (avgPnl / stdPnl) * Math.sqrt(252 * 12) : 0;
+  const sharpe = stdPnl > 0 ? (avgPnl / stdPnl) * Math.sqrt(252 * 24) : 0; // hourly annualization
 
-  let equity = 0;
-  let peak = 0;
-  let maxDrawdown = 0;
+  let equity = 0, peak = 0, maxDrawdown = 0;
   const equityCurve: { time: number; equity: number }[] = [];
 
   for (const t of trades) {
@@ -281,9 +276,7 @@ function calculateStats(trades: TradeResult[], strategyId: string, name: string,
     : equityCurve;
 
   return {
-    id: strategyId,
-    name,
-    emoji,
+    id: strategyId, name, emoji,
     totalPnl: +totalPnl.toFixed(2),
     winRate: +((wins / trades.length) * 100).toFixed(1),
     tradeCount: trades.length,
@@ -304,11 +297,15 @@ serve(async (req) => {
 
   try {
     const { days = 30 } = await req.json().catch(() => ({}));
-    const clampedDays = Math.min(Math.max(days, 7), 365);
+    const clampedDays = Math.min(Math.max(days, 7), 83); // CryptoCompare max ~2000 hourly candles = 83 days
 
-    console.log(`Fetching ${clampedDays} days of 5m BTC candles from Binance...`);
-    const candles = await fetchCandles("BTCUSDT", "5m", clampedDays);
+    console.log(`Fetching ${clampedDays} days of hourly BTC candles...`);
+    const candles = await getCandles(clampedDays);
     console.log(`Fetched ${candles.length} candles`);
+
+    if (candles.length < 25) {
+      throw new Error(`Insufficient candle data: only ${candles.length} candles received`);
+    }
 
     const results: StrategyResult[] = [
       calculateStats(runArbGod(candles), "arb_god", "Sum<1 Arb God", "⚡"),

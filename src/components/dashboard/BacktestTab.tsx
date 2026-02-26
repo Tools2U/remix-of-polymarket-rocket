@@ -43,9 +43,8 @@ interface BacktestResponse {
 const PERIOD_OPTIONS = [
   { label: "7D", days: 7 },
   { label: "30D", days: 30 },
-  { label: "90D", days: 90 },
-  { label: "180D", days: 180 },
-  { label: "1Y", days: 365 },
+  { label: "60D", days: 60 },
+  { label: "83D", days: 83 },
 ];
 
 const COLORS = ["hsl(var(--profit))", "hsl(var(--chart-2, 200 80% 60%))", "hsl(var(--warning))", "hsl(var(--chart-4, 280 70% 60%))"];
@@ -118,7 +117,7 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
         ))}
         {loading && (
           <span className="text-xs text-muted-foreground font-mono animate-pulse ml-2">
-            ⏳ Fetching {selectedDays}D of real 5-min BTC candles from Binance...
+            ⏳ Fetching {selectedDays}D of real hourly BTC candles...
           </span>
         )}
       </div>
@@ -141,8 +140,8 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
             <div className="text-xs text-muted-foreground font-mono bg-muted rounded-lg p-2 flex gap-4 flex-wrap">
               <span>📊 {results.candleCount.toLocaleString()} real candles</span>
               <span>📅 {new Date(results.startDate).toLocaleDateString()} → {new Date(results.endDate).toLocaleDateString()}</span>
-              <span>🕐 5-min intervals</span>
-              <span>₿ BTCUSDT (Binance)</span>
+              <span>🕐 1-hour intervals</span>
+              <span>₿ BTC/USD</span>
             </div>
 
             {/* Strategy cards */}
@@ -315,8 +314,8 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
       {loading && !results && (
         <div className="text-center py-16 text-muted-foreground font-mono text-sm">
           <div className="text-4xl mb-4 animate-pulse">⏳</div>
-          <div>Running 30D backtest on real Binance candles...</div>
-          <div className="text-xs mt-1">Fetching ~8,640 five-minute candles</div>
+          <div>Running {selectedDays}D backtest on real BTC candles...</div>
+          <div className="text-xs mt-1">Fetching hourly candle data</div>
         </div>
       )}
     </div>
