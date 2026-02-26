@@ -94,7 +94,7 @@ export const useTradingData = () => {
 
     connectWs();
 
-    // Fallback: if WS doesn't deliver within 5s, use REST
+    // Fallback: if WS doesn't deliver within 3s, use REST
     const fallbackTimer = setTimeout(async () => {
       if (prevBtcPrice.current === 0) {
         try {
@@ -104,20 +104,41 @@ export const useTradingData = () => {
             setMarketData(prev => ({
               ...prev,
               btcPrice: data.price,
-              btcDelta: +data.priceChange.toFixed(2),
-              volume24h: data.volume24h,
+              btcDelta: +(data.priceChange || 0).toFixed(2),
+              volume24h: data.volume24h || 0,
               latencyMs: 0,
             }));
             setDataStatus("live");
           }
         } catch (_) {}
       }
-    }, 5000);
+    }, 3000);
+
+    // Also poll every 10s as backup in case WS drops
+    const pollInterval = setInterval(async () => {
+      if (prevBtcPrice.current === 0 || !wsRef.current || wsRef.current.readyState !== WebSocket.OPEN) {
+        try {
+          const { data, error } = await supabase.functions.invoke("btc-price");
+          if (!error && data?.price) {
+            prevBtcPrice.current = data.price;
+            setMarketData(prev => ({
+              ...prev,
+              btcPrice: data.price,
+              btcDelta: +(data.priceChange || 0).toFixed(2),
+              volume24h: data.volume24h || 0,
+              latencyMs: 0,
+            }));
+            setDataStatus("live");
+          }
+        } catch (_) {}
+      }
+    }, 10000);
 
     return () => {
       clearTimeout(fallbackTimer);
+      clearInterval(pollInterval);
       if (wsRef.current) {
-        wsRef.current.onclose = null; // prevent reconnect
+        wsRef.current.onclose = null;
         wsRef.current.close();
       }
     };
