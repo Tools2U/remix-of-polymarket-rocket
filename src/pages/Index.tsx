@@ -106,7 +106,7 @@ const Index = () => {
                         <span>Liq: ${Number(m.liquidity || 0).toFixed(0)}</span>
                       </div>
                       <div className="text-muted-foreground mt-1">
-                        Ends: {new Date(m.endDate).toLocaleTimeString()}
+                        Ends: {new Date(m.endDate).toLocaleDateString()}
                       </div>
                     </div>
                   ))}

@@ -148,12 +148,11 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
             size: posSize,
           };
         } else if (p.openPosition) {
-          const holdTicks = tickCount.current - Math.floor((now - p.openPosition.entryTime) / 3000);
-          const elapsed = (now - p.openPosition.entryTime) / 1000;
-          const holdLimit = HOLD_LIMITS[id] * 3; // each tick ~3s, so holdLimit * 3 ticks
+          const elapsedSec = (now - p.openPosition.entryTime) / 1000;
+          const maxHoldSec = HOLD_LIMITS[id] * 9; // hold limit in seconds (~3s per tick * 3x multiplier)
 
           const shouldExit =
-            elapsed > holdLimit * 3 ||
+            elapsedSec > maxHoldSec ||
             (signal === "SELL" && p.openPosition.side === "YES") ||
             (signal === "BUY" && p.openPosition.side === "NO");
 
