@@ -127,6 +127,8 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
                     </span>
                     <span className="text-muted-foreground"> @ ${p.openPosition.entryPrice.toLocaleString()}</span>
                     <span className="text-muted-foreground"> · ${p.openPosition.size}</span>
+                    <span className="text-muted-foreground"> · SL: ${p.openPosition.stopLoss.toFixed(0)}</span>
+                    <span className="text-muted-foreground"> · TP: ${p.openPosition.takeProfit.toFixed(0)}</span>
                   </div>
                 )}
               </div>
@@ -242,7 +244,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
       )}
 
       <div className="text-center text-[10px] text-muted-foreground font-mono py-1">
-        ⚠️ Paper trading only — no real orders placed · Strategies run against live Binance BTC price every 3s
+        ⚠️ Paper trading only — no real orders placed · Strategies run against live Binance BTC WebSocket on every price tick
       </div>
     </div>
   );
