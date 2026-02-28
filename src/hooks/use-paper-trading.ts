@@ -1,5 +1,6 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
 import { type StrategyName } from "@/lib/mock-data";
+import { supabase } from "@/integrations/supabase/client";
 
 export interface PaperTrade {
   id: string;
@@ -34,12 +35,18 @@ export interface PaperPortfolio {
 }
 
 const INITIAL_BALANCE = 5000;
-const POSITION_PCT = 0.04; // 4% per trade = ~$200
+const POSITION_PCT = 0.04;
 
-// ────────────────────────────────────────────────
-// Strategy 1: Arb God — Mean reversion on 5-tick SMA
-// Mirrors backtest: buy when price dips below short SMA, sell when it reverts
-// ────────────────────────────────────────────────
+// ── PnL helper (matches backtest exactly) ──
+function calcPnl(side: "YES" | "NO", entry: number, exit: number, size: number): number {
+  const pct = side === "YES"
+    ? (exit - entry) / entry
+    : (entry - exit) / entry;
+  return +(pct * size).toFixed(2);
+}
+
+// ── Strategy 1: Arb God — Mean reversion on 5-tick SMA ──
+// SL: 0.5% below entry, TP: 0.3% above entry
 function arbGodSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
   if (prices.length < 8) return { action: null, sl: 0, tp: 0 };
   const lookback = prices.slice(-5);
@@ -47,48 +54,37 @@ function arbGodSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: nu
   const current = prices[prices.length - 1];
   const deviation = (current - avg) / avg;
 
-  // Buy when price dips 0.03% below 5-tick SMA (mean reversion entry)
   if (deviation < -0.0003) {
-    return { action: "BUY", sl: current * 0.998, tp: current * 1.001 };
+    return { action: "BUY", sl: current * 0.995, tp: current * 1.003 };
   }
   return { action: null, sl: 0, tp: 0 };
 }
 
-// ────────────────────────────────────────────────
-// Strategy 2: Latency Sniper — Momentum burst detection
-// Mirrors backtest: detects consecutive up-candles + acceleration
-// Since we don't have per-tick volume, we use price velocity as proxy
-// ────────────────────────────────────────────────
+// ── Strategy 2: Latency Sniper — Momentum burst ──
+// SL: 0.25% below, TP: 0.4% above
 function latencySniperSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
   if (prices.length < 10) return { action: null, sl: 0, tp: 0 };
   const current = prices[prices.length - 1];
-
-  // Check for 3 consecutive higher prices (momentum)
   const p1 = prices[prices.length - 1];
   const p2 = prices[prices.length - 2];
   const p3 = prices[prices.length - 3];
   const p4 = prices[prices.length - 4];
   const momentum = p1 > p2 && p2 > p3 && p3 > p4;
 
-  // Check price velocity: recent move faster than average
   const recentMove = Math.abs(p1 - p4) / p4;
   const avgMove = prices.slice(-10).reduce((sum, p, i, arr) => {
     if (i === 0) return 0;
     return sum + Math.abs(p - arr[i - 1]) / arr[i - 1];
   }, 0) / 9;
 
-  const velocitySpike = recentMove > avgMove * 2.5;
-
-  if (momentum && velocitySpike) {
-    return { action: "BUY", sl: current * 0.9985, tp: current * 1.002 };
+  if (momentum && recentMove > avgMove * 2.5) {
+    return { action: "BUY", sl: current * 0.9975, tp: current * 1.004 };
   }
   return { action: null, sl: 0, tp: 0 };
 }
 
-// ────────────────────────────────────────────────
-// Strategy 3: Momentum Moon — Breakout trading
-// Mirrors backtest: buys above 12-period high, sells below 12-period low
-// ────────────────────────────────────────────────
+// ── Strategy 3: Momentum Moon — Breakout ──
+// SL: 0.5x range, TP: 1x range
 function momentumMoonSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
   if (prices.length < 15) return { action: null, sl: 0, tp: 0 };
   const lookback = prices.slice(-12, -1);
@@ -96,22 +92,19 @@ function momentumMoonSignal(prices: number[]): { action: "BUY" | "SELL" | null; 
   const low = Math.min(...lookback);
   const current = prices[prices.length - 1];
   const range = high - low;
-
   if (range <= 0) return { action: null, sl: 0, tp: 0 };
 
   if (current > high) {
-    return { action: "BUY", sl: current - range * 0.5, tp: current + range * 0.8 };
+    return { action: "BUY", sl: current - range * 0.5, tp: current + range * 1.0 };
   }
   if (current < low) {
-    return { action: "SELL", sl: current + range * 0.5, tp: current - range * 0.8 };
+    return { action: "SELL", sl: current + range * 0.5, tp: current - range * 1.0 };
   }
   return { action: null, sl: 0, tp: 0 };
 }
 
-// ────────────────────────────────────────────────
-// Strategy 4: Maker Chad — Bollinger band mean reversion
-// Mirrors backtest: buys at -1.5 z-score, sells at +1.5 z-score, exits near mean
-// ────────────────────────────────────────────────
+// ── Strategy 4: Maker Chad — Bollinger reversion ──
+// SL: 1 stddev beyond entry, TP: mean
 function makerChadSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
   if (prices.length < 25) return { action: null, sl: 0, tp: 0 };
   const lookback = prices.slice(-20);
@@ -121,21 +114,37 @@ function makerChadSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl:
   const zScore = stdDev > 0 ? (current - mean) / stdDev : 0;
 
   if (zScore < -1.5) {
-    return { action: "BUY", sl: current - stdDev * 2, tp: mean };
+    return { action: "BUY", sl: current - stdDev * 1.0, tp: mean };
   }
   if (zScore > 1.5) {
-    return { action: "SELL", sl: current + stdDev * 2, tp: mean };
+    return { action: "SELL", sl: current + stdDev * 1.0, tp: mean };
   }
   return { action: null, sl: 0, tp: 0 };
 }
 
-// Maximum hold time per strategy (in seconds)
+// Maximum hold time per strategy (seconds)
 const MAX_HOLD_SEC: Record<StrategyName, number> = {
-  arb_god: 30,       // Quick mean reversion, exit fast
-  latency_sniper: 15, // Momentum scalp, very short hold
-  momentum_moon: 60,  // Breakout ride, hold longer
-  maker_chad: 90,     // Bollinger reversion, patient
+  arb_god: 30,
+  latency_sniper: 15,
+  momentum_moon: 60,
+  maker_chad: 90,
 };
+
+// Save trade to DB (fire-and-forget)
+function persistTrade(trade: PaperTrade) {
+  supabase.from("paper_trades").insert({
+    strategy: trade.strategy,
+    side: trade.side,
+    entry_price: trade.entryPrice,
+    exit_price: trade.exitPrice,
+    size: trade.size,
+    pnl: trade.pnl,
+    entry_time: new Date(trade.timestamp - 10000).toISOString(),
+    exit_time: new Date(trade.timestamp).toISOString(),
+  }).then(({ error }) => {
+    if (error) console.warn("Failed to persist trade:", error.message);
+  });
+}
 
 export const usePaperTrading = (btcPrice: number, volume24h: number) => {
   const [portfolios, setPortfolios] = useState<Record<StrategyName, PaperPortfolio>>(() => {
@@ -164,7 +173,6 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
   useEffect(() => {
     if (btcPrice <= 0) return;
 
-    // Deduplicate identical prices (WebSocket can send same price multiple times)
     const lastPrice = priceHistory.current[priceHistory.current.length - 1];
     if (lastPrice === btcPrice && priceHistory.current.length > 0) return;
 
@@ -185,12 +193,11 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
         const p = { ...next[id] };
         const posSize = Math.floor(p.balance * POSITION_PCT);
 
-        // ── ENTRY LOGIC ──
+        // ── ENTRY ──
         if (!p.openPosition && signal.action && posSize > 10) {
           const side: "YES" | "NO" = signal.action === "BUY" ? "YES" : "NO";
-          // Only momentum_moon and maker_chad can go short (NO)
           if (side === "NO" && id !== "momentum_moon" && id !== "maker_chad") {
-            // Skip short for arb_god and latency_sniper
+            // arb_god and latency_sniper are long-only
           } else {
             p.openPosition = {
               side,
@@ -203,12 +210,11 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
           }
         }
 
-        // ── EXIT LOGIC ──
+        // ── EXIT ──
         if (p.openPosition) {
           const elapsedSec = (now - p.openPosition.entryTime) / 1000;
           const maxHold = MAX_HOLD_SEC[id];
 
-          // Check stop loss / take profit
           const hitSL = p.openPosition.side === "YES"
             ? btcPrice <= p.openPosition.stopLoss
             : btcPrice >= p.openPosition.stopLoss;
@@ -216,18 +222,10 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
             ? btcPrice >= p.openPosition.takeProfit
             : btcPrice <= p.openPosition.takeProfit;
 
-          // Check reversal signal
-          const reversalExit =
-            (p.openPosition.side === "YES" && signal.action === "SELL") ||
-            (p.openPosition.side === "NO" && signal.action === "BUY");
-
-          const shouldExit = hitSL || hitTP || reversalExit || elapsedSec > maxHold;
+          const shouldExit = hitSL || hitTP || elapsedSec > maxHold;
 
           if (shouldExit) {
-            const pnlPct = p.openPosition.side === "YES"
-              ? (btcPrice - p.openPosition.entryPrice) / p.openPosition.entryPrice
-              : (p.openPosition.entryPrice - btcPrice) / p.openPosition.entryPrice;
-            const pnl = +(pnlPct * p.openPosition.size).toFixed(2);
+            const pnl = calcPnl(p.openPosition.side, p.openPosition.entryPrice, btcPrice, p.openPosition.size);
 
             const trade: PaperTrade = {
               id: `${id}-${now}`,
@@ -241,6 +239,8 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
               status: "filled",
             };
 
+            persistTrade(trade);
+
             p.trades = [trade, ...p.trades].slice(0, 100);
             p.balance = +(p.balance + pnl).toFixed(2);
             p.openPosition = null;
@@ -251,19 +251,16 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
           }
         }
 
-        // ── EQUITY CALCULATION ──
+        // ── EQUITY ──
         if (p.openPosition) {
-          const unrealizedPct = p.openPosition.side === "YES"
-            ? (btcPrice - p.openPosition.entryPrice) / p.openPosition.entryPrice
-            : (p.openPosition.entryPrice - btcPrice) / p.openPosition.entryPrice;
-          p.equity = +(p.balance + unrealizedPct * p.openPosition.size).toFixed(2);
+          const unrealized = calcPnl(p.openPosition.side, p.openPosition.entryPrice, btcPrice, p.openPosition.size);
+          p.equity = +(p.balance + unrealized).toFixed(2);
         } else {
           p.equity = p.balance;
         }
 
         p.totalPnl = +(p.equity - INITIAL_BALANCE).toFixed(2);
 
-        // Add equity curve point every 3 ticks (~3s per tick = ~9s between points)
         if (tickCount.current % 3 === 0) {
           p.equityCurve = [...p.equityCurve, { time: now, equity: p.equity }].slice(-200);
         }

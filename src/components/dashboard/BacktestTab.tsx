@@ -14,6 +14,7 @@ interface TradeResult {
   exitPrice: number;
   size: number;
   pnl: number;
+  exitReason?: string;
 }
 
 interface StrategyResult {
@@ -28,6 +29,9 @@ interface StrategyResult {
   avgTrade: number;
   bestTrade: number;
   worstTrade: number;
+  avgWin: number;
+  avgLoss: number;
+  profitFactor: number;
   equityCurve: { time: number; equity: number }[];
   trades: TradeResult[];
 }
@@ -55,7 +59,20 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
   const [error, setError] = useState<string | null>(null);
   const [selectedDays, setSelectedDays] = useState(30);
   const [selectedStrategy, setSelectedStrategy] = useState<string | null>(null);
+  const [history, setHistory] = useState<any[]>([]);
   const hasAutoRun = useRef(false);
+
+  // Load previous backtest runs
+  useEffect(() => {
+    supabase
+      .from("backtest_runs")
+      .select("*")
+      .order("created_at", { ascending: false })
+      .limit(10)
+      .then(({ data }) => {
+        if (data) setHistory(data);
+      });
+  }, []);
 
   const runBacktest = async (days: number) => {
     setLoading(true);
@@ -67,6 +84,23 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
       });
       if (fnError) throw fnError;
       setResults(data);
+
+      // Save to DB
+      await supabase.from("backtest_runs").insert({
+        period_days: data.periodDays,
+        candle_count: data.candleCount,
+        start_date: new Date(data.startDate).toISOString(),
+        end_date: new Date(data.endDate).toISOString(),
+        strategies: data.strategies,
+      });
+
+      // Refresh history
+      const { data: hist } = await supabase
+        .from("backtest_runs")
+        .select("*")
+        .order("created_at", { ascending: false })
+        .limit(10);
+      if (hist) setHistory(hist);
     } catch (err: any) {
       setError(err.message || "Backtest failed");
     } finally {
@@ -74,7 +108,6 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
     }
   };
 
-  // Auto-run 30D backtest on mount
   useEffect(() => {
     if (!hasAutoRun.current) {
       hasAutoRun.current = true;
@@ -82,7 +115,6 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
     }
   }, []);
 
-  // Merge equity curves for overlay chart
   const mergedCurve = () => {
     if (!results) return [];
     const map = new Map<number, Record<string, number>>();
@@ -185,14 +217,22 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
                       </div>
                     </div>
                     <div>
+                      <div className="text-muted-foreground">Profit Factor</div>
+                      <div className={s.profitFactor >= 1 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}>
+                        {s.profitFactor}x
+                      </div>
+                    </div>
+                    <div>
                       <div className="text-muted-foreground">Max DD</div>
                       <div className="text-[hsl(var(--loss))]">-${s.maxDrawdown.toFixed(2)}</div>
                     </div>
                     <div>
-                      <div className="text-muted-foreground">Avg Trade</div>
-                      <div className={s.avgTrade >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}>
-                        ${s.avgTrade.toFixed(2)}
-                      </div>
+                      <div className="text-muted-foreground">Avg Win</div>
+                      <div className="text-[hsl(var(--profit))]">${s.avgWin?.toFixed(2) || "0.00"}</div>
+                    </div>
+                    <div>
+                      <div className="text-muted-foreground">Avg Loss</div>
+                      <div className="text-[hsl(var(--loss))]">${s.avgLoss?.toFixed(2) || "0.00"}</div>
                     </div>
                   </div>
                 </motion.div>
@@ -266,7 +306,7 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
                 className="rounded-lg border border-border bg-card p-4"
               >
                 <h3 className="text-sm font-semibold text-foreground font-[Space_Grotesk] mb-3 flex items-center gap-2">
-                  📋 {selected.emoji} {selected.name} — Last {selected.trades.length} Trades (Real Candle Data)
+                  📋 {selected.emoji} {selected.name} — Last {selected.trades.length} Trades
                 </h3>
                 <div className="overflow-auto max-h-[250px]">
                   <table className="w-full text-xs font-mono">
@@ -277,8 +317,8 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
                         <th className="text-left py-1 px-2">Side</th>
                         <th className="text-right py-1 px-2">Entry $</th>
                         <th className="text-right py-1 px-2">Exit $</th>
-                        <th className="text-right py-1 px-2">Size</th>
                         <th className="text-right py-1 px-2">PnL</th>
+                        <th className="text-left py-1 px-2">Reason</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -291,9 +331,11 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
                           </td>
                           <td className="py-1 px-2 text-right">${t.entryPrice.toLocaleString()}</td>
                           <td className="py-1 px-2 text-right">${t.exitPrice.toLocaleString()}</td>
-                          <td className="py-1 px-2 text-right">{t.size.toFixed(0)}</td>
                           <td className={`py-1 px-2 text-right font-bold ${t.pnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}`}>
                             {t.pnl >= 0 ? "+" : ""}${t.pnl.toFixed(2)}
+                          </td>
+                          <td className="py-1 px-2 text-muted-foreground uppercase">
+                            {t.exitReason || "—"}
                           </td>
                         </tr>
                       ))}
@@ -303,9 +345,25 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
                 <div className="mt-2 text-[10px] text-muted-foreground font-mono flex gap-4">
                   <span>Best: +${selected.bestTrade.toFixed(2)}</span>
                   <span>Worst: ${selected.worstTrade.toFixed(2)}</span>
-                  <span>Avg: ${selected.avgTrade.toFixed(2)}</span>
+                  <span>Avg Win: ${selected.avgWin?.toFixed(2) || "0.00"}</span>
+                  <span>Avg Loss: ${selected.avgLoss?.toFixed(2) || "0.00"}</span>
+                  <span>PF: {selected.profitFactor}x</span>
                 </div>
               </motion.div>
+            )}
+
+            {/* History */}
+            {history.length > 1 && (
+              <div className="rounded-lg border border-border bg-card p-3">
+                <h3 className="text-xs font-semibold text-muted-foreground font-mono mb-2">📜 Previous Backtest Runs</h3>
+                <div className="flex gap-2 flex-wrap">
+                  {history.map((h: any) => (
+                    <div key={h.id} className="text-[10px] font-mono bg-muted rounded px-2 py-1 text-muted-foreground">
+                      {h.period_days}D · {h.candle_count} candles · {new Date(h.created_at).toLocaleString()}
+                    </div>
+                  ))}
+                </div>
+              </div>
             )}
           </motion.div>
         </AnimatePresence>

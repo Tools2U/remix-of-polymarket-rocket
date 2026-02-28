@@ -14,7 +14,75 @@ export type Database = {
   }
   public: {
     Tables: {
-      [_ in never]: never
+      backtest_runs: {
+        Row: {
+          candle_count: number
+          created_at: string
+          end_date: string | null
+          id: string
+          period_days: number
+          start_date: string | null
+          strategies: Json
+        }
+        Insert: {
+          candle_count: number
+          created_at?: string
+          end_date?: string | null
+          id?: string
+          period_days: number
+          start_date?: string | null
+          strategies: Json
+        }
+        Update: {
+          candle_count?: number
+          created_at?: string
+          end_date?: string | null
+          id?: string
+          period_days?: number
+          start_date?: string | null
+          strategies?: Json
+        }
+        Relationships: []
+      }
+      paper_trades: {
+        Row: {
+          created_at: string
+          entry_price: number
+          entry_time: string
+          exit_price: number
+          exit_time: string
+          id: string
+          pnl: number
+          side: string
+          size: number
+          strategy: string
+        }
+        Insert: {
+          created_at?: string
+          entry_price: number
+          entry_time: string
+          exit_price: number
+          exit_time: string
+          id?: string
+          pnl: number
+          side: string
+          size: number
+          strategy: string
+        }
+        Update: {
+          created_at?: string
+          entry_price?: number
+          entry_time?: string
+          exit_price?: number
+          exit_time?: string
+          id?: string
+          pnl?: number
+          side?: string
+          size?: number
+          strategy?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
