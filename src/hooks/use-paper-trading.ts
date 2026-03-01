@@ -12,6 +12,7 @@ export interface PaperTrade {
   size: number;
   pnl: number;
   status: "filled" | "open";
+  exitReason?: "sl" | "tp" | "timeout" | "signal";
 }
 
 export interface PaperPortfolio {
@@ -36,6 +37,7 @@ export interface PaperPortfolio {
 
 const INITIAL_BALANCE = 5000;
 const POSITION_PCT = 0.04;
+const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad"];
 
 // ── PnL helper (matches backtest exactly) ──
 function calcPnl(side: "YES" | "NO", entry: number, exit: number, size: number): number {
@@ -46,7 +48,6 @@ function calcPnl(side: "YES" | "NO", entry: number, exit: number, size: number):
 }
 
 // ── Strategy 1: Arb God — Mean reversion on 5-tick SMA ──
-// SL: 0.5% below entry, TP: 0.3% above entry
 function arbGodSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
   if (prices.length < 8) return { action: null, sl: 0, tp: 0 };
   const lookback = prices.slice(-5);
@@ -61,7 +62,6 @@ function arbGodSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: nu
 }
 
 // ── Strategy 2: Latency Sniper — Momentum burst ──
-// SL: 0.25% below, TP: 0.4% above
 function latencySniperSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
   if (prices.length < 10) return { action: null, sl: 0, tp: 0 };
   const current = prices[prices.length - 1];
@@ -84,7 +84,6 @@ function latencySniperSignal(prices: number[]): { action: "BUY" | "SELL" | null;
 }
 
 // ── Strategy 3: Momentum Moon — Breakout ──
-// SL: 0.5x range, TP: 1x range
 function momentumMoonSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
   if (prices.length < 15) return { action: null, sl: 0, tp: 0 };
   const lookback = prices.slice(-12, -1);
@@ -104,7 +103,6 @@ function momentumMoonSignal(prices: number[]): { action: "BUY" | "SELL" | null; 
 }
 
 // ── Strategy 4: Maker Chad — Bollinger reversion ──
-// SL: 1 stddev beyond entry, TP: mean
 function makerChadSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
   if (prices.length < 25) return { action: null, sl: 0, tp: 0 };
   const lookback = prices.slice(-20);
@@ -146,29 +144,86 @@ function persistTrade(trade: PaperTrade) {
   });
 }
 
+function createEmptyPortfolio(s: StrategyName): PaperPortfolio {
+  return {
+    strategyId: s,
+    initialBalance: INITIAL_BALANCE,
+    balance: INITIAL_BALANCE,
+    equity: INITIAL_BALANCE,
+    totalPnl: 0,
+    winRate: 0,
+    tradesCount: 0,
+    openPosition: null,
+    trades: [],
+    equityCurve: [],
+  };
+}
+
 export const usePaperTrading = (btcPrice: number, volume24h: number) => {
   const [portfolios, setPortfolios] = useState<Record<StrategyName, PaperPortfolio>>(() => {
-    const strategies: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad"];
     const initial: Record<string, PaperPortfolio> = {};
-    for (const s of strategies) {
-      initial[s] = {
-        strategyId: s,
-        initialBalance: INITIAL_BALANCE,
-        balance: INITIAL_BALANCE,
-        equity: INITIAL_BALANCE,
-        totalPnl: 0,
-        winRate: 0,
-        tradesCount: 0,
-        openPosition: null,
-        trades: [],
-        equityCurve: [],
-      };
+    for (const s of STRATEGIES) {
+      initial[s] = createEmptyPortfolio(s);
     }
     return initial as Record<StrategyName, PaperPortfolio>;
   });
 
   const priceHistory = useRef<number[]>([]);
   const tickCount = useRef(0);
+  const hasLoadedHistory = useRef(false);
+
+  // Load persisted trades from DB on mount
+  useEffect(() => {
+    if (hasLoadedHistory.current) return;
+    hasLoadedHistory.current = true;
+
+    supabase
+      .from("paper_trades")
+      .select("*")
+      .order("created_at", { ascending: true })
+      .limit(500)
+      .then(({ data, error }) => {
+        if (error || !data || data.length === 0) return;
+
+        setPortfolios(prev => {
+          const next = { ...prev };
+          for (const s of STRATEGIES) {
+            const stratTrades = data.filter(t => t.strategy === s);
+            if (stratTrades.length === 0) continue;
+
+            const p = createEmptyPortfolio(s);
+            let balance = INITIAL_BALANCE;
+
+            for (const t of stratTrades) {
+              const pnl = Number(t.pnl);
+              balance = +(balance + pnl).toFixed(2);
+
+              p.trades.push({
+                id: t.id,
+                timestamp: new Date(t.exit_time).getTime(),
+                strategy: t.strategy as StrategyName,
+                side: t.side as "YES" | "NO",
+                entryPrice: Number(t.entry_price),
+                exitPrice: Number(t.exit_price),
+                size: Number(t.size),
+                pnl,
+                status: "filled",
+              });
+            }
+
+            p.balance = balance;
+            p.equity = balance;
+            p.totalPnl = +(balance - INITIAL_BALANCE).toFixed(2);
+            p.tradesCount = p.trades.length;
+            const wins = p.trades.filter(t => t.pnl > 0).length;
+            p.winRate = p.tradesCount > 0 ? +((wins / p.tradesCount) * 100).toFixed(1) : 0;
+            p.trades = p.trades.slice(-100);
+            next[s] = p;
+          }
+          return next;
+        });
+      });
+  }, []);
 
   useEffect(() => {
     if (btcPrice <= 0) return;
@@ -222,9 +277,12 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
             ? btcPrice >= p.openPosition.takeProfit
             : btcPrice <= p.openPosition.takeProfit;
 
-          const shouldExit = hitSL || hitTP || elapsedSec > maxHold;
+          let exitReason: PaperTrade["exitReason"] | null = null;
+          if (hitSL) exitReason = "sl";
+          else if (hitTP) exitReason = "tp";
+          else if (elapsedSec > maxHold) exitReason = "timeout";
 
-          if (shouldExit) {
+          if (exitReason) {
             const pnl = calcPnl(p.openPosition.side, p.openPosition.entryPrice, btcPrice, p.openPosition.size);
 
             const trade: PaperTrade = {
@@ -237,6 +295,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
               size: p.openPosition.size,
               pnl,
               status: "filled",
+              exitReason,
             };
 
             persistTrade(trade);

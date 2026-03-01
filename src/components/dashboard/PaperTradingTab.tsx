@@ -28,6 +28,13 @@ const COLORS: Record<StrategyName, string> = {
   maker_chad: "hsl(280, 70%, 60%)",
 };
 
+const EXIT_LABELS: Record<string, string> = {
+  sl: "Stop Loss",
+  tp: "Take Profit",
+  timeout: "Timeout",
+  signal: "Signal",
+};
+
 const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ portfolios, allTrades, totalPnl, totalEquity, btcPrice }, ref) => {
   const strategies: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad"];
 
@@ -46,6 +53,11 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
 
   const hasData = strategies.some(s => portfolios[s].equityCurve.length > 2);
 
+  // Compute aggregate stats
+  const totalTrades = strategies.reduce((s, id) => s + portfolios[id].tradesCount, 0);
+  const totalWins = strategies.reduce((s, id) => s + portfolios[id].trades.filter(t => t.pnl > 0).length, 0);
+  const overallWinRate = totalTrades > 0 ? ((totalWins / totalTrades) * 100).toFixed(1) : "0.0";
+
   return (
     <div ref={ref} className="space-y-4">
       {/* Header */}
@@ -62,6 +74,10 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
         </span>
         <span className="text-muted-foreground">·</span>
         <span className="text-foreground">Equity: ${totalEquity.toLocaleString()}</span>
+        <span className="text-muted-foreground">·</span>
+        <span className="text-foreground">Trades: {totalTrades}</span>
+        <span className="text-muted-foreground">·</span>
+        <span className="text-foreground">Win Rate: {overallWinRate}%</span>
       </div>
 
       {/* Portfolio cards */}
@@ -219,6 +235,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
                   <th className="text-right py-1 px-2">Exit</th>
                   <th className="text-right py-1 px-2">Size</th>
                   <th className="text-right py-1 px-2">PnL</th>
+                  <th className="text-left py-1 px-2">Exit</th>
                 </tr>
               </thead>
               <tbody>
@@ -235,6 +252,9 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
                     <td className={`py-1 px-2 text-right font-bold ${t.pnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}`}>
                       {t.pnl >= 0 ? "+" : ""}${t.pnl.toFixed(2)}
                     </td>
+                    <td className="py-1 px-2 text-muted-foreground uppercase">
+                      {EXIT_LABELS[t.exitReason || ""] || "—"}
+                    </td>
                   </tr>
                 ))}
               </tbody>
@@ -244,7 +264,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
       )}
 
       <div className="text-center text-[10px] text-muted-foreground font-mono py-1">
-        ⚠️ Paper trading only — no real orders placed · Strategies run against live Binance BTC WebSocket on every price tick
+        ⚠️ Paper trading only — no real orders placed · Strategies run against live Binance BTC WebSocket · Data persisted to database
       </div>
     </div>
   );
