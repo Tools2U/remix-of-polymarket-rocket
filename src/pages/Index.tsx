@@ -4,6 +4,7 @@ import TopBar from "@/components/dashboard/TopBar";
 import StrategyCard from "@/components/dashboard/StrategyCard";
 import BacktestTab from "@/components/dashboard/BacktestTab";
 import PaperTradingTab from "@/components/dashboard/PaperTradingTab";
+import PnlChart from "@/components/dashboard/PnlChart";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { motion } from "framer-motion";
 
@@ -18,6 +19,16 @@ const Index = () => {
     winRate: portfolios[s.id]?.winRate ?? 0,
     tradesCount: portfolios[s.id]?.tradesCount ?? 0,
   }));
+
+  // Build PnL chart data from all trades
+  const pnlChartData = allTrades
+    .slice()
+    .reverse()
+    .reduce<{ time: string; pnl: number }[]>((acc, t) => {
+      const cumPnl = (acc.length > 0 ? acc[acc.length - 1].pnl : 0) + t.pnl;
+      acc.push({ time: new Date(t.timestamp).toLocaleTimeString(), pnl: +cumPnl.toFixed(2) });
+      return acc;
+    }, []);
 
   return (
     <div className="min-h-screen flex flex-col bg-background relative">
@@ -85,6 +96,41 @@ const Index = () => {
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
               {enrichedStrategies.map((s) => (
                 <StrategyCard key={s.id} strategy={s} onToggle={toggleStrategy} />
+              ))}
+            </div>
+
+            {/* Cumulative PnL Chart */}
+            {pnlChartData.length >= 2 && (
+              <div className="rounded-lg border border-border bg-card p-4 card-glow">
+                <h2 className="text-sm font-semibold text-foreground font-[Space_Grotesk] flex items-center gap-2 mb-3">
+                  📈 Cumulative P&L
+                </h2>
+                <div className="h-[220px]">
+                  <PnlChart data={pnlChartData} />
+                </div>
+              </div>
+            )}
+
+            {/* Aggregate Stats */}
+            <div className="grid grid-cols-4 gap-3">
+              {[
+                { label: "Total Trades", value: allTrades.length.toString(), emoji: "📊" },
+                { label: "Win Rate", value: `${allTrades.length > 0 ? ((allTrades.filter(t => t.pnl > 0).length / allTrades.length) * 100).toFixed(1) : "0.0"}%`, emoji: "🎯" },
+                { label: "Total P&L", value: `${totalPnl >= 0 ? "+" : ""}$${totalPnl.toFixed(2)}`, emoji: "💰" },
+                { label: "Best Trade", value: allTrades.length > 0 ? `+$${Math.max(...allTrades.map(t => t.pnl)).toFixed(2)}` : "$0.00", emoji: "🏆" },
+              ].map(stat => (
+                <motion.div
+                  key={stat.label}
+                  className="rounded-lg border border-border bg-card p-3 card-glow"
+                  whileHover={{ scale: 1.02 }}
+                  transition={{ type: "spring", stiffness: 400 }}
+                >
+                  <div className="flex items-center gap-2 mb-1">
+                    <span className="text-sm">{stat.emoji}</span>
+                    <span className="text-[10px] uppercase text-muted-foreground">{stat.label}</span>
+                  </div>
+                  <div className="text-lg font-bold text-foreground font-mono">{stat.value}</div>
+                </motion.div>
               ))}
             </div>
 
