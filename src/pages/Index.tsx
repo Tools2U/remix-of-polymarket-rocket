@@ -7,6 +7,38 @@ import PaperTradingTab from "@/components/dashboard/PaperTradingTab";
 import PnlChart from "@/components/dashboard/PnlChart";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { motion } from "framer-motion";
+import { Component, type ReactNode } from "react";
+
+// Error Boundary for production resilience
+class ErrorBoundary extends Component<{ children: ReactNode; fallback?: ReactNode }, { hasError: boolean; error?: Error }> {
+  constructor(props: { children: ReactNode; fallback?: ReactNode }) {
+    super(props);
+    this.state = { hasError: false };
+  }
+  static getDerivedStateFromError(error: Error) {
+    return { hasError: true, error };
+  }
+  render() {
+    if (this.state.hasError) {
+      return (
+        <div className="min-h-screen flex items-center justify-center bg-background">
+          <div className="rounded-lg border border-border bg-card p-8 text-center max-w-md">
+            <div className="text-4xl mb-4">⚠️</div>
+            <h2 className="text-lg font-semibold text-foreground font-[Space_Grotesk] mb-2">Something went wrong</h2>
+            <p className="text-sm text-muted-foreground font-mono mb-4">{this.state.error?.message || "Unexpected error"}</p>
+            <button
+              onClick={() => { this.setState({ hasError: false }); window.location.reload(); }}
+              className="px-4 py-2 bg-primary text-primary-foreground rounded-md text-sm font-mono"
+            >
+              Reload Dashboard
+            </button>
+          </div>
+        </div>
+      );
+    }
+    return this.props.children;
+  }
+}
 
 const Index = () => {
   const { marketData, strategies, toggleStrategy, polymarkets, dataStatus, apiStatus } = useTradingData();
@@ -31,8 +63,9 @@ const Index = () => {
     }, []);
 
   return (
+    <ErrorBoundary>
     <div className="min-h-screen flex flex-col bg-background relative">
-      <div className="fixed inset-0 scanline z-50" />
+      <div className="fixed inset-0 scanline z-50 pointer-events-none" />
 
       <TopBar marketData={marketData} totalPnl={totalPnl} />
 
@@ -151,9 +184,11 @@ const Index = () => {
                         <span>Vol: ${Number(m.volume || 0).toFixed(0)}</span>
                         <span>Liq: ${Number(m.liquidity || 0).toFixed(0)}</span>
                       </div>
-                      <div className="text-muted-foreground mt-1">
-                        Ends: {new Date(m.endDate).toLocaleDateString()}
-                      </div>
+                      {m.endDate && (
+                        <div className="text-muted-foreground mt-1">
+                          Ends: {new Date(m.endDate).toLocaleDateString()}
+                        </div>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -175,6 +210,7 @@ const Index = () => {
         </div>
       </main>
     </div>
+    </ErrorBoundary>
   );
 };
 
