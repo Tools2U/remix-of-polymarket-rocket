@@ -56,6 +56,7 @@ export const useTradingData = () => {
 
   // Use Binance WebSocket for real-time BTC price
   useEffect(() => {
+    let reconnectTimer: number | undefined;
     const connectWs = () => {
       const ws = new WebSocket('wss://stream.binance.com:9443/ws/btcusdt@ticker');
       wsRef.current = ws;
@@ -87,8 +88,10 @@ export const useTradingData = () => {
       };
 
       ws.onclose = () => {
-        // Reconnect after 3s
-        setTimeout(connectWs, 3000);
+        // Only reconnect if not intentionally closed
+        if (wsRef.current === ws) {
+          reconnectTimer = window.setTimeout(connectWs, 3000);
+        }
       };
     };
 
@@ -137,9 +140,12 @@ export const useTradingData = () => {
     return () => {
       clearTimeout(fallbackTimer);
       clearInterval(pollInterval);
-      if (wsRef.current) {
-        wsRef.current.onclose = null;
-        wsRef.current.close();
+      if (reconnectTimer) clearTimeout(reconnectTimer);
+      const ws = wsRef.current;
+      wsRef.current = null;
+      if (ws) {
+        ws.onclose = null;
+        ws.close();
       }
     };
   }, []);
