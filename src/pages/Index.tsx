@@ -67,7 +67,7 @@ const Index = () => {
     <div className="min-h-screen flex flex-col bg-background relative">
       <div className="fixed inset-0 scanline z-50 pointer-events-none" />
 
-      <TopBar marketData={marketData} totalPnl={totalPnl} />
+      <TopBar marketData={marketData} totalPnl={totalPnl} totalEquity={totalEquity} totalTrades={allTrades.length} />
 
       <main className="flex-1 p-4 space-y-4 relative z-10">
         {/* API Status Banner */}
@@ -81,7 +81,7 @@ const Index = () => {
             <div>
               <span className="text-[hsl(var(--warning))] font-semibold">API Keys Required for Live Trading</span>
               <span className="text-muted-foreground ml-2">
-                Add POLYMARKET_API_KEY, POLYMARKET_API_SECRET, POLYMARKET_API_PASSPHRASE to enable live trading. Paper trading & backtesting work without keys.
+                Paper trading & backtesting work without keys. 5 strategies running.
               </span>
             </div>
           </motion.div>
@@ -126,7 +126,7 @@ const Index = () => {
 
           <TabsContent value="dashboard" className="space-y-4">
             {/* Strategy cards with paper trading stats */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
               {enrichedStrategies.map((s) => (
                 <StrategyCard key={s.id} strategy={s} onToggle={toggleStrategy} />
               ))}
@@ -136,33 +136,34 @@ const Index = () => {
             {pnlChartData.length >= 2 && (
               <div className="rounded-lg border border-border bg-card p-4 card-glow">
                 <h2 className="text-sm font-semibold text-foreground font-[Space_Grotesk] flex items-center gap-2 mb-3">
-                  📈 Cumulative P&L
+                  📈 Cumulative P&L — 5 Strategies Combined
                 </h2>
-                <div className="h-[220px]">
+                <div className="h-[300px]">
                   <PnlChart data={pnlChartData} />
                 </div>
               </div>
             )}
 
             {/* Aggregate Stats */}
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
               {[
-                { label: "Total Trades", value: allTrades.length.toString(), emoji: "📊" },
+                { label: "Total Trades", value: allTrades.length.toLocaleString(), emoji: "📊" },
                 { label: "Win Rate", value: `${allTrades.length > 0 ? ((allTrades.filter(t => t.pnl > 0).length / allTrades.length) * 100).toFixed(1) : "0.0"}%`, emoji: "🎯" },
                 { label: "Total P&L", value: `${totalPnl >= 0 ? "+" : ""}$${totalPnl.toFixed(2)}`, emoji: "💰" },
+                { label: "Total Equity", value: `$${totalEquity.toLocaleString()}`, emoji: "🏦" },
                 { label: "Best Trade", value: allTrades.length > 0 ? `+$${Math.max(...allTrades.map(t => t.pnl)).toFixed(2)}` : "$0.00", emoji: "🏆" },
               ].map(stat => (
                 <motion.div
                   key={stat.label}
-                  className="rounded-lg border border-border bg-card p-3 card-glow"
+                  className="rounded-lg border border-border bg-card p-4 card-glow"
                   whileHover={{ scale: 1.02 }}
                   transition={{ type: "spring", stiffness: 400 }}
                 >
                   <div className="flex items-center gap-2 mb-1">
-                    <span className="text-sm">{stat.emoji}</span>
+                    <span className="text-lg">{stat.emoji}</span>
                     <span className="text-[10px] uppercase text-muted-foreground">{stat.label}</span>
                   </div>
-                  <div className="text-lg font-bold text-foreground font-mono">{stat.value}</div>
+                  <div className="text-xl font-bold text-foreground font-mono">{stat.value}</div>
                 </motion.div>
               ))}
             </div>
@@ -206,7 +207,7 @@ const Index = () => {
         </Tabs>
 
         <div className="text-center text-xs text-muted-foreground font-mono py-2">
-          PolyRocket-5M © 2026 — Real data · Real strategies · Your funds, your responsibility 🚀
+          PolyRocket-5M © 2026 — 5 strategies · $50K virtual capital · Real data · Your funds, your responsibility 🚀
         </div>
       </main>
     </div>

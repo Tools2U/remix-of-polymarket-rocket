@@ -13,7 +13,7 @@ export interface Trade {
   market: string;
 }
 
-export type StrategyName = "arb_god" | "latency_sniper" | "momentum_moon" | "maker_chad";
+export type StrategyName = "arb_god" | "latency_sniper" | "momentum_moon" | "maker_chad" | "rsi_reversal";
 
 export interface Strategy {
   id: StrategyName;
@@ -70,6 +70,16 @@ export const STRATEGIES: Strategy[] = [
     name: "Maker Rebate Chad",
     emoji: "🏦",
     description: "Post tight limits, collect 20% taker rebates, rebalance inventory.",
+    winRate: 0,
+    totalPnl: 0,
+    tradesCount: 0,
+    status: "paused",
+  },
+  {
+    id: "rsi_reversal",
+    name: "RSI Mean Reverter",
+    emoji: "🔄",
+    description: "Fade RSI extremes with dynamic SL/TP based on ATR volatility.",
     winRate: 0,
     totalPnl: 0,
     tradesCount: 0,

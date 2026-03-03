@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
+import { ScrollArea } from "@/components/ui/scroll-area";
 
 interface PaperTradingTabProps {
   portfolios: Record<StrategyName, PaperPortfolio>;
@@ -19,6 +20,7 @@ const STRATEGY_META: Record<StrategyName, { name: string; emoji: string }> = {
   latency_sniper: { name: "Chainlink Latency Sniper", emoji: "🎯" },
   momentum_moon: { name: "Binance Momentum Moon", emoji: "🌙" },
   maker_chad: { name: "Maker Rebate Chad", emoji: "🏦" },
+  rsi_reversal: { name: "RSI Mean Reverter", emoji: "🔄" },
 };
 
 const COLORS: Record<StrategyName, string> = {
@@ -26,6 +28,7 @@ const COLORS: Record<StrategyName, string> = {
   latency_sniper: "hsl(200, 80%, 60%)",
   momentum_moon: "hsl(var(--warning))",
   maker_chad: "hsl(280, 70%, 60%)",
+  rsi_reversal: "hsl(340, 75%, 60%)",
 };
 
 const EXIT_LABELS: Record<string, string> = {
@@ -35,13 +38,13 @@ const EXIT_LABELS: Record<string, string> = {
   signal: "Signal",
 };
 
-const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ portfolios, allTrades, totalPnl, totalEquity, btcPrice }, ref) => {
-  const strategies: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad"];
+const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal"];
 
+const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ portfolios, allTrades, totalPnl, totalEquity, btcPrice }, ref) => {
   // Merge equity curves
   const mergedCurve = () => {
     const map = new Map<number, Record<string, number>>();
-    for (const id of strategies) {
+    for (const id of STRATEGIES) {
       for (const pt of portfolios[id].equityCurve) {
         const existing = map.get(pt.time) || { time: pt.time };
         existing[id] = pt.equity;
@@ -51,38 +54,43 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
     return Array.from(map.values()).sort((a, b) => (a.time as number) - (b.time as number));
   };
 
-  const hasData = strategies.some(s => portfolios[s].equityCurve.length > 2);
+  const hasData = STRATEGIES.some(s => portfolios[s].equityCurve.length > 2);
 
   // Compute aggregate stats
-  const totalTrades = strategies.reduce((s, id) => s + portfolios[id].tradesCount, 0);
-  const totalWins = strategies.reduce((s, id) => s + portfolios[id].trades.filter(t => t.pnl > 0).length, 0);
+  const totalTrades = STRATEGIES.reduce((s, id) => s + portfolios[id].tradesCount, 0);
+  const totalWins = STRATEGIES.reduce((s, id) => s + portfolios[id].trades.filter(t => t.pnl > 0).length, 0);
   const overallWinRate = totalTrades > 0 ? ((totalWins / totalTrades) * 100).toFixed(1) : "0.0";
+  const maxDD = Math.max(...STRATEGIES.map(id => portfolios[id].maxDrawdown));
+  const bestTrade = totalTrades > 0 ? Math.max(...STRATEGIES.map(id => portfolios[id].bestTrade)) : 0;
+  const worstTrade = totalTrades > 0 ? Math.min(...STRATEGIES.map(id => portfolios[id].worstTrade)) : 0;
 
   return (
     <div ref={ref} className="space-y-4">
-      {/* Header */}
-      <div className="rounded-lg border border-border bg-muted p-3 text-xs font-mono flex items-center gap-3 flex-wrap">
-        <span className="text-lg">📝</span>
-        <span className="text-foreground font-semibold">Paper Trading Mode</span>
-        <span className="text-muted-foreground">—</span>
-        <span className="text-muted-foreground">$5,000 virtual per strategy · Real BTC price · No real funds</span>
-        <span className="text-muted-foreground">·</span>
-        <span className="text-foreground">BTC: ${btcPrice.toLocaleString()}</span>
-        <span className="text-muted-foreground">·</span>
-        <span className={totalPnl >= 0 ? "text-[hsl(var(--profit))] font-bold" : "text-[hsl(var(--loss))] font-bold"}>
-          Total P&L: {totalPnl >= 0 ? "+" : ""}${totalPnl.toFixed(2)}
-        </span>
-        <span className="text-muted-foreground">·</span>
-        <span className="text-foreground">Equity: ${totalEquity.toLocaleString()}</span>
-        <span className="text-muted-foreground">·</span>
-        <span className="text-foreground">Trades: {totalTrades}</span>
-        <span className="text-muted-foreground">·</span>
-        <span className="text-foreground">Win Rate: {overallWinRate}%</span>
+      {/* Aggregate stats banner */}
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+        {[
+          { label: "Total Equity", value: `$${totalEquity.toLocaleString()}`, color: "text-foreground" },
+          { label: "Total P&L", value: `${totalPnl >= 0 ? "+" : ""}$${totalPnl.toFixed(2)}`, color: totalPnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]" },
+          { label: "BTC Price", value: `$${btcPrice.toLocaleString()}`, color: "text-foreground" },
+          { label: "Total Trades", value: totalTrades.toLocaleString(), color: "text-foreground" },
+          { label: "Win Rate", value: `${overallWinRate}%`, color: "text-foreground" },
+          { label: "Max Drawdown", value: `-$${maxDD.toFixed(2)}`, color: "text-[hsl(var(--loss))]" },
+          { label: "Best Trade", value: `+$${bestTrade.toFixed(2)}`, color: "text-[hsl(var(--profit))]" },
+        ].map(stat => (
+          <motion.div
+            key={stat.label}
+            className="rounded-lg border border-border bg-card p-3 card-glow"
+            whileHover={{ scale: 1.02 }}
+          >
+            <div className="text-[10px] uppercase text-muted-foreground mb-1">{stat.label}</div>
+            <div className={`text-lg font-bold font-mono ${stat.color}`}>{stat.value}</div>
+          </motion.div>
+        ))}
       </div>
 
       {/* Portfolio cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
-        {strategies.map((id, i) => {
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+        {STRATEGIES.map((id, i) => {
           const p = portfolios[id];
           const meta = STRATEGY_META[id];
           return (
@@ -90,14 +98,14 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
               key={id}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ delay: i * 0.1 }}
+              transition={{ delay: i * 0.08 }}
               className="rounded-lg border border-border bg-card p-4 card-glow relative overflow-hidden"
             >
               <div className="relative z-10">
                 <div className="flex items-center justify-between mb-3">
                   <div className="flex items-center gap-2">
                     <span className="text-xl">{meta.emoji}</span>
-                    <h3 className="text-sm font-semibold text-foreground font-[Space_Grotesk]">{meta.name}</h3>
+                    <h3 className="text-xs font-semibold text-foreground font-[Space_Grotesk]">{meta.name}</h3>
                   </div>
                   <div className="flex items-center gap-1">
                     <div className={`w-2 h-2 rounded-full ${p.openPosition ? "bg-[hsl(var(--warning))]" : "bg-[hsl(var(--profit))]"}`} style={!p.openPosition ? { animation: "pulse-green 2s infinite" } : undefined} />
@@ -107,44 +115,36 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-2 mb-3 text-xs font-mono">
+                <div className="grid grid-cols-2 gap-2 mb-3 text-xs font-mono">
                   <div>
                     <div className="text-[10px] text-muted-foreground uppercase">Equity</div>
-                    <div className="text-sm font-bold text-foreground">${p.equity.toLocaleString()}</div>
+                    <div className="text-base font-bold text-foreground">${p.equity.toLocaleString()}</div>
                   </div>
                   <div>
                     <div className="text-[10px] text-muted-foreground uppercase">P&L</div>
-                    <div className={`text-sm font-bold ${p.totalPnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}`}>
+                    <div className={`text-base font-bold ${p.totalPnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}`}>
                       {p.totalPnl >= 0 ? "+" : ""}${p.totalPnl.toFixed(2)}
                     </div>
                   </div>
-                  <div>
-                    <div className="text-[10px] text-muted-foreground uppercase">Win Rate</div>
-                    <div className="text-sm font-bold text-foreground">{p.winRate}%</div>
-                  </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-2 text-xs font-mono">
-                  <div>
-                    <span className="text-muted-foreground">Trades: </span>
-                    <span className="text-foreground">{p.tradesCount}</span>
-                  </div>
-                  <div>
-                    <span className="text-muted-foreground">Balance: </span>
-                    <span className="text-foreground">${p.balance.toLocaleString()}</span>
-                  </div>
+                <div className="grid grid-cols-3 gap-1 text-[10px] font-mono text-muted-foreground">
+                  <div>WR: <span className="text-foreground font-semibold">{p.winRate}%</span></div>
+                  <div>Trades: <span className="text-foreground font-semibold">{p.tradesCount}</span></div>
+                  <div>DD: <span className="text-[hsl(var(--loss))]">-${p.maxDrawdown.toFixed(0)}</span></div>
                 </div>
 
                 {p.openPosition && (
                   <div className="mt-2 p-2 rounded bg-muted text-[10px] font-mono border border-border/50">
-                    <span className="text-muted-foreground">Open: </span>
-                    <span className={p.openPosition.side === "YES" ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}>
+                    <span className={p.openPosition.side === "YES" ? "text-[hsl(var(--profit))] font-bold" : "text-[hsl(var(--loss))] font-bold"}>
                       {p.openPosition.side}
                     </span>
                     <span className="text-muted-foreground"> @ ${p.openPosition.entryPrice.toLocaleString()}</span>
                     <span className="text-muted-foreground"> · ${p.openPosition.size}</span>
-                    <span className="text-muted-foreground"> · SL: ${p.openPosition.stopLoss.toFixed(0)}</span>
-                    <span className="text-muted-foreground"> · TP: ${p.openPosition.takeProfit.toFixed(0)}</span>
+                    <div className="flex gap-2 mt-1">
+                      <span className="text-[hsl(var(--loss))]">SL: ${p.openPosition.stopLoss.toFixed(0)}</span>
+                      <span className="text-[hsl(var(--profit))]">TP: ${p.openPosition.takeProfit.toFixed(0)}</span>
+                    </div>
                   </div>
                 )}
               </div>
@@ -157,9 +157,9 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
       {hasData && (
         <div className="rounded-lg border border-border bg-card p-4">
           <h3 className="text-sm font-semibold text-foreground font-[Space_Grotesk] mb-3">
-            📈 Live Paper Equity Curves
+            📈 Live Paper Equity Curves — 5 Strategies
           </h3>
-          <div className="h-[280px]">
+          <div className="h-[340px]">
             <ResponsiveContainer width="100%" height="100%">
               <LineChart data={mergedCurve()}>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
@@ -185,14 +185,14 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
                   labelFormatter={(v) => new Date(v).toLocaleTimeString()}
                   formatter={(v: number, name: string) => [`$${v.toFixed(2)}`, STRATEGY_META[name as StrategyName]?.name || name]}
                 />
-                {strategies.map(id => (
+                {STRATEGIES.map(id => (
                   <Line
                     key={id}
                     type="monotone"
                     dataKey={id}
                     stroke={COLORS[id]}
                     dot={false}
-                    strokeWidth={1.5}
+                    strokeWidth={2}
                     name={id}
                     connectNulls
                   />
@@ -221,38 +221,39 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
       {/* Recent trades */}
       {allTrades.length > 0 && (
         <div className="rounded-lg border border-border bg-card p-4">
-          <h3 className="text-sm font-semibold text-foreground font-[Space_Grotesk] mb-3">
-            📋 Recent Paper Trades (No Real Funds)
+          <h3 className="text-sm font-semibold text-foreground font-[Space_Grotesk] mb-3 flex items-center gap-2">
+            📋 Paper Trade Log
+            <span className="text-xs text-muted-foreground font-mono">({allTrades.length} total)</span>
           </h3>
-          <div className="overflow-auto max-h-[250px]">
+          <div className="overflow-auto max-h-[400px]">
             <table className="w-full text-xs font-mono">
-              <thead className="text-muted-foreground sticky top-0 bg-card">
+              <thead className="text-muted-foreground sticky top-0 bg-card z-10">
                 <tr>
-                  <th className="text-left py-1 px-2">Time</th>
-                  <th className="text-left py-1 px-2">Strategy</th>
-                  <th className="text-left py-1 px-2">Side</th>
-                  <th className="text-right py-1 px-2">Entry</th>
-                  <th className="text-right py-1 px-2">Exit</th>
-                  <th className="text-right py-1 px-2">Size</th>
-                  <th className="text-right py-1 px-2">PnL</th>
-                  <th className="text-left py-1 px-2">Exit</th>
+                  <th className="text-left py-1.5 px-2">Time</th>
+                  <th className="text-left py-1.5 px-2">Strategy</th>
+                  <th className="text-left py-1.5 px-2">Side</th>
+                  <th className="text-right py-1.5 px-2">Entry</th>
+                  <th className="text-right py-1.5 px-2">Exit</th>
+                  <th className="text-right py-1.5 px-2">Size</th>
+                  <th className="text-right py-1.5 px-2">PnL</th>
+                  <th className="text-left py-1.5 px-2">Exit Reason</th>
                 </tr>
               </thead>
               <tbody>
-                {allTrades.map((t) => (
+                {allTrades.slice(0, 200).map((t) => (
                   <tr key={t.id} className="border-t border-border/50 hover:bg-muted/30">
-                    <td className="py-1 px-2">{new Date(t.timestamp).toLocaleTimeString()}</td>
-                    <td className="py-1 px-2">{STRATEGY_META[t.strategy]?.emoji} {STRATEGY_META[t.strategy]?.name}</td>
-                    <td className={`py-1 px-2 ${t.side === "YES" ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}`}>
+                    <td className="py-1.5 px-2">{new Date(t.timestamp).toLocaleTimeString()}</td>
+                    <td className="py-1.5 px-2">{STRATEGY_META[t.strategy]?.emoji} {STRATEGY_META[t.strategy]?.name}</td>
+                    <td className={`py-1.5 px-2 font-bold ${t.side === "YES" ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}`}>
                       {t.side}
                     </td>
-                    <td className="py-1 px-2 text-right">${t.entryPrice.toLocaleString()}</td>
-                    <td className="py-1 px-2 text-right">${t.exitPrice.toLocaleString()}</td>
-                    <td className="py-1 px-2 text-right">${t.size}</td>
-                    <td className={`py-1 px-2 text-right font-bold ${t.pnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}`}>
+                    <td className="py-1.5 px-2 text-right">${t.entryPrice.toLocaleString()}</td>
+                    <td className="py-1.5 px-2 text-right">${t.exitPrice.toLocaleString()}</td>
+                    <td className="py-1.5 px-2 text-right">${t.size}</td>
+                    <td className={`py-1.5 px-2 text-right font-bold ${t.pnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}`}>
                       {t.pnl >= 0 ? "+" : ""}${t.pnl.toFixed(2)}
                     </td>
-                    <td className="py-1 px-2 text-muted-foreground uppercase">
+                    <td className="py-1.5 px-2 text-muted-foreground uppercase">
                       {EXIT_LABELS[t.exitReason || ""] || "—"}
                     </td>
                   </tr>
@@ -264,7 +265,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
       )}
 
       <div className="text-center text-[10px] text-muted-foreground font-mono py-1">
-        ⚠️ Paper trading only — no real orders placed · Strategies run against live Binance BTC WebSocket · Data persisted to database
+        ⚠️ Paper trading only — no real orders placed · 5 strategies × $10,000 virtual each · Data persisted to database
       </div>
     </div>
   );
