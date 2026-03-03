@@ -46,12 +46,26 @@ interface BacktestResponse {
 
 const PERIOD_OPTIONS = [
   { label: "7D", days: 7 },
+  { label: "14D", days: 14 },
   { label: "30D", days: 30 },
   { label: "60D", days: 60 },
   { label: "83D", days: 83 },
 ];
 
-const COLORS = ["hsl(var(--profit))", "hsl(var(--chart-2, 200 80% 60%))", "hsl(var(--warning))", "hsl(var(--chart-4, 280 70% 60%))"];
+const COLORS = [
+  "hsl(var(--profit))",
+  "hsl(200, 80%, 60%)",
+  "hsl(var(--warning))",
+  "hsl(280, 70%, 60%)",
+  "hsl(340, 75%, 60%)",
+];
+
+const EXIT_LABELS: Record<string, string> = {
+  sl: "Stop Loss",
+  tp: "Take Profit",
+  timeout: "Timeout",
+  signal: "Signal",
+};
 
 const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
   const [results, setResults] = useState<BacktestResponse | null>(null);
@@ -62,7 +76,6 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
   const [history, setHistory] = useState<any[]>([]);
   const hasAutoRun = useRef(false);
 
-  // Load previous backtest runs
   useEffect(() => {
     supabase
       .from("backtest_runs")
@@ -85,7 +98,6 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
       if (fnError) throw fnError;
       setResults(data);
 
-      // Save to DB (fire-and-forget, don't block UI)
       supabase.from("backtest_runs").insert({
         period_days: data.periodDays,
         candle_count: data.candleCount,
@@ -94,12 +106,7 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
         strategies: data.strategies,
       }).then(({ error: insertErr }) => {
         if (insertErr) console.warn("Failed to save backtest:", insertErr.message);
-        // Refresh history regardless
-        supabase
-          .from("backtest_runs")
-          .select("*")
-          .order("created_at", { ascending: false })
-          .limit(50)
+        supabase.from("backtest_runs").select("*").order("created_at", { ascending: false }).limit(50)
           .then(({ data: hist }) => { if (hist) setHistory(hist); });
       });
     } catch (err: any) {
@@ -131,6 +138,12 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
 
   const selected = results?.strategies.find(s => s.id === selectedStrategy);
 
+  // Aggregate stats
+  const totalPnl = results?.strategies.reduce((s, r) => s + r.totalPnl, 0) ?? 0;
+  const totalTrades = results?.strategies.reduce((s, r) => s + r.tradeCount, 0) ?? 0;
+  const avgWinRate = results ? (results.strategies.reduce((s, r) => s + r.winRate, 0) / results.strategies.length).toFixed(1) : "0";
+  const avgSharpe = results ? (results.strategies.reduce((s, r) => s + r.sharpeRatio, 0) / results.strategies.length).toFixed(2) : "0";
+
   return (
     <div ref={ref} className="space-y-4">
       {/* Controls */}
@@ -141,7 +154,7 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
             key={p.days}
             variant={selectedDays === p.days ? "default" : "outline"}
             size="sm"
-            className="text-xs h-7 font-mono"
+            className="text-xs h-8 font-mono"
             onClick={() => runBacktest(p.days)}
             disabled={loading}
           >
@@ -169,43 +182,62 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
             animate={{ opacity: 1, y: 0 }}
             className="space-y-4"
           >
+            {/* Aggregate stats */}
+            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+              {[
+                { label: "Candles", value: results.candleCount.toLocaleString(), emoji: "📊" },
+                { label: "Total P&L", value: `${totalPnl >= 0 ? "+" : ""}$${totalPnl.toFixed(2)}`, emoji: "💰", color: totalPnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]" },
+                { label: "Total Trades", value: totalTrades.toLocaleString(), emoji: "🔁" },
+                { label: "Avg Win Rate", value: `${avgWinRate}%`, emoji: "🎯" },
+                { label: "Avg Sharpe", value: avgSharpe, emoji: "📐" },
+              ].map(s => (
+                <div key={s.label} className="rounded-lg border border-border bg-card p-3 card-glow">
+                  <div className="flex items-center gap-1.5 mb-1">
+                    <span className="text-sm">{s.emoji}</span>
+                    <span className="text-[10px] uppercase text-muted-foreground">{s.label}</span>
+                  </div>
+                  <div className={`text-xl font-bold font-mono ${s.color || "text-foreground"}`}>{s.value}</div>
+                </div>
+              ))}
+            </div>
+
             {/* Summary bar */}
             <div className="text-xs text-muted-foreground font-mono bg-muted rounded-lg p-2 flex gap-4 flex-wrap">
-              <span>📊 {results.candleCount.toLocaleString()} real candles</span>
               <span>📅 {new Date(results.startDate).toLocaleDateString()} → {new Date(results.endDate).toLocaleDateString()}</span>
               <span>🕐 1-hour intervals</span>
               <span>₿ BTC/USD</span>
+              <span>🤖 5 strategies</span>
             </div>
 
             {/* Strategy cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
               {results.strategies.map((s, i) => (
                 <motion.div
                   key={s.id}
                   initial={{ opacity: 0, y: 20 }}
                   animate={{ opacity: 1, y: 0 }}
-                  transition={{ delay: i * 0.1 }}
+                  transition={{ delay: i * 0.08 }}
                   onClick={() => setSelectedStrategy(selectedStrategy === s.id ? null : s.id)}
                   className={`rounded-lg border p-4 cursor-pointer transition-all font-mono text-xs ${
                     selectedStrategy === s.id
-                      ? "border-primary bg-card shadow-lg"
+                      ? "border-primary bg-card shadow-lg shadow-primary/10"
                       : "border-border bg-card/60 hover:bg-card"
                   }`}
                 >
                   <div className="flex items-center gap-2 mb-3">
                     <span className="text-lg">{s.emoji}</span>
-                    <span className="font-semibold text-foreground text-sm font-[Space_Grotesk]">{s.name}</span>
+                    <span className="font-semibold text-foreground text-xs font-[Space_Grotesk]">{s.name}</span>
                   </div>
-                  <div className="grid grid-cols-2 gap-y-2 gap-x-4">
+                  <div className="grid grid-cols-2 gap-y-2 gap-x-3">
                     <div>
                       <div className="text-muted-foreground">PnL</div>
-                      <div className={s.totalPnl >= 0 ? "text-[hsl(var(--profit))] font-bold" : "text-[hsl(var(--loss))] font-bold"}>
+                      <div className={`font-bold text-base ${s.totalPnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}`}>
                         {s.totalPnl >= 0 ? "+" : ""}${s.totalPnl.toFixed(2)}
                       </div>
                     </div>
                     <div>
                       <div className="text-muted-foreground">Win Rate</div>
-                      <div className="text-foreground font-bold">{s.winRate}%</div>
+                      <div className="text-foreground font-bold text-base">{s.winRate}%</div>
                     </div>
                     <div>
                       <div className="text-muted-foreground">Trades</div>
@@ -213,12 +245,12 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
                     </div>
                     <div>
                       <div className="text-muted-foreground">Sharpe</div>
-                      <div className={s.sharpeRatio > 1 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--warning))]"}>
+                      <div className={s.sharpeRatio > 1 ? "text-[hsl(var(--profit))]" : s.sharpeRatio > 0 ? "text-[hsl(var(--warning))]" : "text-[hsl(var(--loss))]"}>
                         {s.sharpeRatio}
                       </div>
                     </div>
                     <div>
-                      <div className="text-muted-foreground">Profit Factor</div>
+                      <div className="text-muted-foreground">PF</div>
                       <div className={s.profitFactor >= 1 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}>
                         {s.profitFactor}x
                       </div>
@@ -240,12 +272,12 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
               ))}
             </div>
 
-            {/* Equity Curve Overlay */}
+            {/* Equity Curve */}
             <div className="rounded-lg border border-border bg-card p-4">
               <h3 className="text-sm font-semibold text-foreground font-[Space_Grotesk] mb-3 flex items-center gap-2">
-                📈 Equity Curves {selectedStrategy ? `— ${selected?.emoji} ${selected?.name}` : "— All Strategies"}
+                📈 Equity Curves {selectedStrategy ? `— ${selected?.emoji} ${selected?.name}` : "— All 5 Strategies"}
               </h3>
-              <div className="h-[300px]">
+              <div className="h-[360px]">
                 <ResponsiveContainer width="100%" height="100%">
                   <LineChart data={selectedStrategy && selected ? selected.equityCurve : mergedCurve()}>
                     <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
@@ -276,7 +308,7 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
                         dataKey="equity"
                         stroke={COLORS[results.strategies.findIndex(s => s.id === selectedStrategy)] || COLORS[0]}
                         dot={false}
-                        strokeWidth={2}
+                        strokeWidth={2.5}
                       />
                     ) : (
                       results.strategies.map((s, i) => (
@@ -286,14 +318,12 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
                           dataKey={s.id}
                           stroke={COLORS[i]}
                           dot={false}
-                          strokeWidth={1.5}
+                          strokeWidth={2}
                           name={`${s.emoji} ${s.name}`}
                         />
                       ))
                     )}
-                    <Legend
-                      wrapperStyle={{ fontSize: "11px", fontFamily: "monospace" }}
-                    />
+                    <Legend wrapperStyle={{ fontSize: "11px", fontFamily: "monospace" }} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
@@ -307,48 +337,65 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
                 className="rounded-lg border border-border bg-card p-4"
               >
                 <h3 className="text-sm font-semibold text-foreground font-[Space_Grotesk] mb-3 flex items-center gap-2">
-                  📋 {selected.emoji} {selected.name} — Last {selected.trades.length} Trades
+                  📋 {selected.emoji} {selected.name} — {selected.trades.length} Trades
                 </h3>
-                <div className="overflow-auto max-h-[250px]">
+                <div className="overflow-auto max-h-[400px]">
                   <table className="w-full text-xs font-mono">
-                    <thead className="text-muted-foreground sticky top-0 bg-card">
+                    <thead className="text-muted-foreground sticky top-0 bg-card z-10">
                       <tr>
-                        <th className="text-left py-1 px-2">Entry</th>
-                        <th className="text-left py-1 px-2">Exit</th>
-                        <th className="text-left py-1 px-2">Side</th>
-                        <th className="text-right py-1 px-2">Entry $</th>
-                        <th className="text-right py-1 px-2">Exit $</th>
-                        <th className="text-right py-1 px-2">PnL</th>
-                        <th className="text-left py-1 px-2">Reason</th>
+                        <th className="text-left py-1.5 px-2">Entry</th>
+                        <th className="text-left py-1.5 px-2">Exit</th>
+                        <th className="text-left py-1.5 px-2">Side</th>
+                        <th className="text-right py-1.5 px-2">Entry $</th>
+                        <th className="text-right py-1.5 px-2">Exit $</th>
+                        <th className="text-right py-1.5 px-2">Size</th>
+                        <th className="text-right py-1.5 px-2">PnL</th>
+                        <th className="text-left py-1.5 px-2">Reason</th>
                       </tr>
                     </thead>
                     <tbody>
                       {selected.trades.map((t, i) => (
                         <tr key={i} className="border-t border-border/50 hover:bg-muted/30">
-                          <td className="py-1 px-2">{new Date(t.entryTime).toLocaleString()}</td>
-                          <td className="py-1 px-2">{new Date(t.exitTime).toLocaleString()}</td>
-                          <td className={`py-1 px-2 ${t.side === "YES" ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}`}>
+                          <td className="py-1.5 px-2">{new Date(t.entryTime).toLocaleString()}</td>
+                          <td className="py-1.5 px-2">{new Date(t.exitTime).toLocaleString()}</td>
+                          <td className={`py-1.5 px-2 font-bold ${t.side === "YES" ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}`}>
                             {t.side}
                           </td>
-                          <td className="py-1 px-2 text-right">${t.entryPrice.toLocaleString()}</td>
-                          <td className="py-1 px-2 text-right">${t.exitPrice.toLocaleString()}</td>
-                          <td className={`py-1 px-2 text-right font-bold ${t.pnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}`}>
+                          <td className="py-1.5 px-2 text-right">${t.entryPrice.toLocaleString()}</td>
+                          <td className="py-1.5 px-2 text-right">${t.exitPrice.toLocaleString()}</td>
+                          <td className="py-1.5 px-2 text-right">${t.size}</td>
+                          <td className={`py-1.5 px-2 text-right font-bold ${t.pnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}`}>
                             {t.pnl >= 0 ? "+" : ""}${t.pnl.toFixed(2)}
                           </td>
-                          <td className="py-1 px-2 text-muted-foreground uppercase">
-                            {t.exitReason || "—"}
+                          <td className="py-1.5 px-2 text-muted-foreground uppercase">
+                            {EXIT_LABELS[t.exitReason || ""] || "—"}
                           </td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-                <div className="mt-2 text-[10px] text-muted-foreground font-mono flex gap-4">
-                  <span>Best: +${selected.bestTrade.toFixed(2)}</span>
-                  <span>Worst: ${selected.worstTrade.toFixed(2)}</span>
-                  <span>Avg Win: ${selected.avgWin?.toFixed(2) || "0.00"}</span>
-                  <span>Avg Loss: ${selected.avgLoss?.toFixed(2) || "0.00"}</span>
-                  <span>PF: {selected.profitFactor}x</span>
+                <div className="mt-3 grid grid-cols-5 gap-3 text-xs font-mono">
+                  <div className="rounded bg-muted p-2">
+                    <div className="text-[10px] text-muted-foreground">Best</div>
+                    <div className="text-[hsl(var(--profit))] font-bold">+${selected.bestTrade.toFixed(2)}</div>
+                  </div>
+                  <div className="rounded bg-muted p-2">
+                    <div className="text-[10px] text-muted-foreground">Worst</div>
+                    <div className="text-[hsl(var(--loss))] font-bold">${selected.worstTrade.toFixed(2)}</div>
+                  </div>
+                  <div className="rounded bg-muted p-2">
+                    <div className="text-[10px] text-muted-foreground">Avg Win</div>
+                    <div className="text-[hsl(var(--profit))]">${selected.avgWin?.toFixed(2)}</div>
+                  </div>
+                  <div className="rounded bg-muted p-2">
+                    <div className="text-[10px] text-muted-foreground">Avg Loss</div>
+                    <div className="text-[hsl(var(--loss))]">${selected.avgLoss?.toFixed(2)}</div>
+                  </div>
+                  <div className="rounded bg-muted p-2">
+                    <div className="text-[10px] text-muted-foreground">Profit Factor</div>
+                    <div className="text-foreground font-bold">{selected.profitFactor}x</div>
+                  </div>
                 </div>
               </motion.div>
             )}
@@ -356,7 +403,7 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
             {/* History */}
             {history.length > 1 && (
               <div className="rounded-lg border border-border bg-card p-3">
-                <h3 className="text-xs font-semibold text-muted-foreground font-mono mb-2">📜 Previous Backtest Runs</h3>
+                <h3 className="text-xs font-semibold text-muted-foreground font-mono mb-2">📜 Previous Backtest Runs ({history.length})</h3>
                 <div className="flex gap-2 flex-wrap">
                   {history.map((h: any) => (
                     <div key={h.id} className="text-[10px] font-mono bg-muted rounded px-2 py-1 text-muted-foreground">
@@ -374,7 +421,7 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
         <div className="text-center py-16 text-muted-foreground font-mono text-sm">
           <div className="text-4xl mb-4 animate-pulse">⏳</div>
           <div>Running {selectedDays}D backtest on real BTC candles...</div>
-          <div className="text-xs mt-1">Fetching hourly candle data</div>
+          <div className="text-xs mt-1">Fetching hourly candle data · 5 strategies</div>
         </div>
       )}
     </div>

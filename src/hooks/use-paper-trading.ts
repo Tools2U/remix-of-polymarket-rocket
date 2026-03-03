@@ -23,6 +23,9 @@ export interface PaperPortfolio {
   totalPnl: number;
   winRate: number;
   tradesCount: number;
+  maxDrawdown: number;
+  bestTrade: number;
+  worstTrade: number;
   openPosition: {
     side: "YES" | "NO";
     entryPrice: number;
@@ -35,9 +38,9 @@ export interface PaperPortfolio {
   equityCurve: { time: number; equity: number }[];
 }
 
-const INITIAL_BALANCE = 5000;
-const POSITION_PCT = 0.04;
-const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad"];
+const INITIAL_BALANCE = 10000;
+const POSITION_PCT = 0.06; // 6% per trade — bigger positions
+const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal"];
 
 // ── PnL helper (matches backtest exactly) ──
 function calcPnl(side: "YES" | "NO", entry: number, exit: number, size: number): number {
@@ -55,8 +58,8 @@ function arbGodSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: nu
   const current = prices[prices.length - 1];
   const deviation = (current - avg) / avg;
 
-  if (deviation < -0.0003) {
-    return { action: "BUY", sl: current * 0.995, tp: current * 1.003 };
+  if (deviation < -0.00025) {
+    return { action: "BUY", sl: current * 0.9955, tp: current * 1.0035 };
   }
   return { action: null, sl: 0, tp: 0 };
 }
@@ -77,8 +80,8 @@ function latencySniperSignal(prices: number[]): { action: "BUY" | "SELL" | null;
     return sum + Math.abs(p - arr[i - 1]) / arr[i - 1];
   }, 0) / 9;
 
-  if (momentum && recentMove > avgMove * 2.5) {
-    return { action: "BUY", sl: current * 0.9975, tp: current * 1.004 };
+  if (momentum && recentMove > avgMove * 2.2) {
+    return { action: "BUY", sl: current * 0.997, tp: current * 1.005 };
   }
   return { action: null, sl: 0, tp: 0 };
 }
@@ -94,10 +97,10 @@ function momentumMoonSignal(prices: number[]): { action: "BUY" | "SELL" | null; 
   if (range <= 0) return { action: null, sl: 0, tp: 0 };
 
   if (current > high) {
-    return { action: "BUY", sl: current - range * 0.5, tp: current + range * 1.0 };
+    return { action: "BUY", sl: current - range * 0.5, tp: current + range * 1.2 };
   }
   if (current < low) {
-    return { action: "SELL", sl: current + range * 0.5, tp: current - range * 1.0 };
+    return { action: "SELL", sl: current + range * 0.5, tp: current - range * 1.2 };
   }
   return { action: null, sl: 0, tp: 0 };
 }
@@ -111,11 +114,48 @@ function makerChadSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl:
   const current = prices[prices.length - 1];
   const zScore = stdDev > 0 ? (current - mean) / stdDev : 0;
 
-  if (zScore < -1.5) {
+  if (zScore < -1.3) {
     return { action: "BUY", sl: current - stdDev * 1.0, tp: mean };
   }
-  if (zScore > 1.5) {
+  if (zScore > 1.3) {
     return { action: "SELL", sl: current + stdDev * 1.0, tp: mean };
+  }
+  return { action: null, sl: 0, tp: 0 };
+}
+
+// ── Strategy 5: RSI Mean Reverter — RSI extremes + ATR-based stops ──
+function rsiReversalSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
+  if (prices.length < 20) return { action: null, sl: 0, tp: 0 };
+  
+  // Calculate RSI(14)
+  const period = 14;
+  const changes = prices.slice(-period - 1).map((p, i, arr) => i === 0 ? 0 : p - arr[i - 1]).slice(1);
+  let avgGain = 0, avgLoss = 0;
+  for (const c of changes) {
+    if (c > 0) avgGain += c;
+    else avgLoss += Math.abs(c);
+  }
+  avgGain /= period;
+  avgLoss /= period;
+  const rs = avgLoss > 0 ? avgGain / avgLoss : 100;
+  const rsi = 100 - (100 / (1 + rs));
+  
+  // Calculate ATR(10)
+  const atrPeriod = 10;
+  const recentPrices = prices.slice(-atrPeriod - 1);
+  let atrSum = 0;
+  for (let i = 1; i < recentPrices.length; i++) {
+    atrSum += Math.abs(recentPrices[i] - recentPrices[i - 1]);
+  }
+  const atr = atrSum / atrPeriod;
+  
+  const current = prices[prices.length - 1];
+  
+  if (rsi < 25) {
+    return { action: "BUY", sl: current - atr * 1.5, tp: current + atr * 2.5 };
+  }
+  if (rsi > 75) {
+    return { action: "SELL", sl: current + atr * 1.5, tp: current - atr * 2.5 };
   }
   return { action: null, sl: 0, tp: 0 };
 }
@@ -126,10 +166,10 @@ const MAX_HOLD_SEC: Record<StrategyName, number> = {
   latency_sniper: 15,
   momentum_moon: 60,
   maker_chad: 90,
+  rsi_reversal: 120,
 };
 
 // Save trade to DB (fire-and-forget)
-// Deduplicate: track IDs already persisted this session
 const persistedIds = new Set<string>();
 
 function persistTrade(trade: PaperTrade) {
@@ -149,7 +189,7 @@ function persistTrade(trade: PaperTrade) {
   }).then(({ error }) => {
     if (error) {
       console.warn("Failed to persist trade:", error.message);
-      persistedIds.delete(trade.id); // Allow retry
+      persistedIds.delete(trade.id);
     }
   });
 }
@@ -163,6 +203,9 @@ function createEmptyPortfolio(s: StrategyName): PaperPortfolio {
     totalPnl: 0,
     winRate: 0,
     tradesCount: 0,
+    maxDrawdown: 0,
+    bestTrade: 0,
+    worstTrade: 0,
     openPosition: null,
     trades: [],
     equityCurve: [],
@@ -203,10 +246,19 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
 
             const p = createEmptyPortfolio(s);
             let balance = INITIAL_BALANCE;
+            let peak = INITIAL_BALANCE;
+            let maxDD = 0;
+            let best = -Infinity;
+            let worst = Infinity;
 
             for (const t of stratTrades) {
               const pnl = Number(t.pnl);
               balance = +(balance + pnl).toFixed(2);
+              if (balance > peak) peak = balance;
+              const dd = peak - balance;
+              if (dd > maxDD) maxDD = dd;
+              if (pnl > best) best = pnl;
+              if (pnl < worst) worst = pnl;
 
               p.trades.push({
                 id: t.id,
@@ -218,6 +270,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
                 size: Number(t.size),
                 pnl,
                 status: "filled",
+                exitReason: t.exit_reason as PaperTrade["exitReason"],
               });
             }
 
@@ -225,9 +278,11 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
             p.equity = balance;
             p.totalPnl = +(balance - INITIAL_BALANCE).toFixed(2);
             p.tradesCount = p.trades.length;
+            p.maxDrawdown = +maxDD.toFixed(2);
+            p.bestTrade = best === -Infinity ? 0 : +best.toFixed(2);
+            p.worstTrade = worst === Infinity ? 0 : +worst.toFixed(2);
             const wins = p.trades.filter(t => t.pnl > 0).length;
             p.winRate = p.tradesCount > 0 ? +((wins / p.tradesCount) * 100).toFixed(1) : 0;
-            // Keep all trades — no cap
             next[s] = p;
           }
           return next;
@@ -242,7 +297,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
     if (lastPrice === btcPrice && priceHistory.current.length > 0) return;
 
     priceHistory.current.push(btcPrice);
-    if (priceHistory.current.length > 200) priceHistory.current.shift();
+    if (priceHistory.current.length > 300) priceHistory.current.shift();
 
     tickCount.current++;
     const prices = priceHistory.current;
@@ -261,7 +316,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
         // ── ENTRY ──
         if (!p.openPosition && signal.action && posSize > 10) {
           const side: "YES" | "NO" = signal.action === "BUY" ? "YES" : "NO";
-          if (side === "NO" && id !== "momentum_moon" && id !== "maker_chad") {
+          if (side === "NO" && id !== "momentum_moon" && id !== "maker_chad" && id !== "rsi_reversal") {
             // arb_god and latency_sniper are long-only
           } else {
             p.openPosition = {
@@ -317,10 +372,12 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
             const wins = p.trades.filter(t => t.pnl > 0).length;
             p.tradesCount = p.trades.length;
             p.winRate = p.tradesCount > 0 ? +((wins / p.tradesCount) * 100).toFixed(1) : 0;
+            if (pnl > p.bestTrade) p.bestTrade = +pnl.toFixed(2);
+            if (pnl < p.worstTrade) p.worstTrade = +pnl.toFixed(2);
           }
         }
 
-        // ── EQUITY ──
+        // ── EQUITY + DRAWDOWN ──
         if (p.openPosition) {
           const unrealized = calcPnl(p.openPosition.side, p.openPosition.entryPrice, btcPrice, p.openPosition.size);
           p.equity = +(p.balance + unrealized).toFixed(2);
@@ -330,8 +387,13 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
 
         p.totalPnl = +(p.equity - INITIAL_BALANCE).toFixed(2);
 
+        // Track max drawdown
+        const peak = Math.max(INITIAL_BALANCE, ...p.equityCurve.map(e => e.equity), p.equity);
+        const currentDD = peak - p.equity;
+        if (currentDD > p.maxDrawdown) p.maxDrawdown = +currentDD.toFixed(2);
+
         if (tickCount.current % 3 === 0) {
-          p.equityCurve = [...p.equityCurve, { time: now, equity: p.equity }].slice(-200);
+          p.equityCurve = [...p.equityCurve, { time: now, equity: p.equity }].slice(-500);
         }
 
         next[id] = p;
@@ -341,6 +403,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
       processStrategy("latency_sniper", latencySniperSignal(prices));
       processStrategy("momentum_moon", momentumMoonSignal(prices));
       processStrategy("maker_chad", makerChadSignal(prices));
+      processStrategy("rsi_reversal", rsiReversalSignal(prices));
 
       return next;
     });

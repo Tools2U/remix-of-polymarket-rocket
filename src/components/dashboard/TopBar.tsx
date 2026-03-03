@@ -4,9 +4,11 @@ import { motion } from "framer-motion";
 interface TopBarProps {
   marketData: MarketData;
   totalPnl: number;
+  totalEquity: number;
+  totalTrades: number;
 }
 
-const TopBar = ({ marketData, totalPnl }: TopBarProps) => {
+const TopBar = ({ marketData, totalPnl, totalEquity, totalTrades }: TopBarProps) => {
   const pnlColor = totalPnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]";
   const deltaColor = marketData.btcDelta >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]";
 
@@ -26,15 +28,15 @@ const TopBar = ({ marketData, totalPnl }: TopBarProps) => {
             PolyRocket-5M
           </h1>
           <span className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded font-mono hidden sm:inline">
-            v4.20.69
+            v5.0 · 5 STG
           </span>
         </div>
 
         {/* Market Ticker */}
-        <div className="flex items-center gap-4 md:gap-8 text-xs md:text-sm font-mono flex-wrap">
+        <div className="flex items-center gap-4 md:gap-6 text-xs md:text-sm font-mono flex-wrap">
           <div className="flex items-center gap-2">
             <span className="text-muted-foreground">BTC</span>
-            <span className="text-foreground font-semibold">
+            <span className="text-foreground font-bold text-base">
               ${marketData.btcPrice.toLocaleString()}
             </span>
             <span className={deltaColor}>
@@ -43,22 +45,15 @@ const TopBar = ({ marketData, totalPnl }: TopBarProps) => {
           </div>
 
           <div className="flex items-center gap-2 hidden md:flex">
-            <span className="text-muted-foreground">Markets</span>
-            <span className="text-foreground">{marketData.activeMarkets}</span>
-          </div>
-
-          <div className="flex items-center gap-2 hidden lg:flex">
-            <span className="text-muted-foreground">Latency</span>
-            <span className={marketData.latencyMs < 30 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--warning))]"}>
-              {marketData.latencyMs}ms
-            </span>
+            <span className="text-muted-foreground">Equity</span>
+            <span className="text-foreground font-bold">${totalEquity.toLocaleString()}</span>
           </div>
 
           <div className="flex items-center gap-2">
             <span className="text-muted-foreground">PnL</span>
             <motion.span
               key={totalPnl.toFixed(2)}
-              className={`font-bold ${pnlColor}`}
+              className={`font-bold text-base ${pnlColor}`}
               initial={{ scale: 1.3 }}
               animate={{ scale: 1 }}
               transition={{ duration: 0.2 }}
@@ -66,12 +61,17 @@ const TopBar = ({ marketData, totalPnl }: TopBarProps) => {
               {totalPnl >= 0 ? "+" : ""}${totalPnl.toFixed(2)}
             </motion.span>
           </div>
+
+          <div className="flex items-center gap-2 hidden lg:flex">
+            <span className="text-muted-foreground">Trades</span>
+            <span className="text-foreground font-bold">{totalTrades}</span>
+          </div>
         </div>
 
         {/* Status */}
         <div className="flex items-center gap-2">
           <div className="w-2 h-2 rounded-full bg-[hsl(var(--profit))]" style={{ animation: "pulse-green 2s infinite" }} />
-          <span className="text-xs text-muted-foreground hidden sm:inline">LIVE — REAL DATA</span>
+          <span className="text-xs text-muted-foreground hidden sm:inline">LIVE</span>
         </div>
       </div>
     </header>
