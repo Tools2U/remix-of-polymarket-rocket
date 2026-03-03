@@ -50,6 +50,7 @@ export type Database = {
           entry_price: number
           entry_time: string
           exit_price: number
+          exit_reason: string | null
           exit_time: string
           id: string
           pnl: number
@@ -62,6 +63,7 @@ export type Database = {
           entry_price: number
           entry_time: string
           exit_price: number
+          exit_reason?: string | null
           exit_time: string
           id?: string
           pnl: number
@@ -74,6 +76,7 @@ export type Database = {
           entry_price?: number
           entry_time?: string
           exit_price?: number
+          exit_reason?: string | null
           exit_time?: string
           id?: string
           pnl?: number

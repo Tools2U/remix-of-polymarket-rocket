@@ -129,7 +129,13 @@ const MAX_HOLD_SEC: Record<StrategyName, number> = {
 };
 
 // Save trade to DB (fire-and-forget)
+// Deduplicate: track IDs already persisted this session
+const persistedIds = new Set<string>();
+
 function persistTrade(trade: PaperTrade) {
+  if (persistedIds.has(trade.id)) return;
+  persistedIds.add(trade.id);
+
   supabase.from("paper_trades").insert({
     strategy: trade.strategy,
     side: trade.side,
@@ -139,8 +145,12 @@ function persistTrade(trade: PaperTrade) {
     pnl: trade.pnl,
     entry_time: new Date(trade.timestamp - 10000).toISOString(),
     exit_time: new Date(trade.timestamp).toISOString(),
+    exit_reason: trade.exitReason || null,
   }).then(({ error }) => {
-    if (error) console.warn("Failed to persist trade:", error.message);
+    if (error) {
+      console.warn("Failed to persist trade:", error.message);
+      persistedIds.delete(trade.id); // Allow retry
+    }
   });
 }
 
