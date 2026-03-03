@@ -85,22 +85,23 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
       if (fnError) throw fnError;
       setResults(data);
 
-      // Save to DB
-      await supabase.from("backtest_runs").insert({
+      // Save to DB (fire-and-forget, don't block UI)
+      supabase.from("backtest_runs").insert({
         period_days: data.periodDays,
         candle_count: data.candleCount,
         start_date: new Date(data.startDate).toISOString(),
         end_date: new Date(data.endDate).toISOString(),
         strategies: data.strategies,
+      }).then(({ error: insertErr }) => {
+        if (insertErr) console.warn("Failed to save backtest:", insertErr.message);
+        // Refresh history regardless
+        supabase
+          .from("backtest_runs")
+          .select("*")
+          .order("created_at", { ascending: false })
+          .limit(10)
+          .then(({ data: hist }) => { if (hist) setHistory(hist); });
       });
-
-      // Refresh history
-      const { data: hist } = await supabase
-        .from("backtest_runs")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(10);
-      if (hist) setHistory(hist);
     } catch (err: any) {
       setError(err.message || "Backtest failed");
     } finally {
