@@ -191,7 +191,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
       .from("paper_trades")
       .select("*")
       .order("created_at", { ascending: true })
-      .limit(500)
+      .limit(5000)
       .then(({ data, error }) => {
         if (error || !data || data.length === 0) return;
 
@@ -227,7 +227,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
             p.tradesCount = p.trades.length;
             const wins = p.trades.filter(t => t.pnl > 0).length;
             p.winRate = p.tradesCount > 0 ? +((wins / p.tradesCount) * 100).toFixed(1) : 0;
-            p.trades = p.trades.slice(-100);
+            // Keep all trades — no cap
             next[s] = p;
           }
           return next;
@@ -310,7 +310,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
 
             persistTrade(trade);
 
-            p.trades = [trade, ...p.trades].slice(0, 100);
+            p.trades = [trade, ...p.trades];
             p.balance = +(p.balance + pnl).toFixed(2);
             p.openPosition = null;
 
@@ -348,8 +348,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
 
   const allTrades = Object.values(portfolios)
     .flatMap(p => p.trades)
-    .sort((a, b) => b.timestamp - a.timestamp)
-    .slice(0, 50);
+    .sort((a, b) => b.timestamp - a.timestamp);
 
   const totalPnl = Object.values(portfolios).reduce((s, p) => s + p.totalPnl, 0);
   const totalEquity = Object.values(portfolios).reduce((s, p) => s + p.equity, 0);

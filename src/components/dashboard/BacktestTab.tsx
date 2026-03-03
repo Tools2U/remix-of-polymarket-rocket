@@ -68,7 +68,7 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
       .from("backtest_runs")
       .select("*")
       .order("created_at", { ascending: false })
-      .limit(10)
+      .limit(50)
       .then(({ data }) => {
         if (data) setHistory(data);
       });
@@ -99,7 +99,7 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
           .from("backtest_runs")
           .select("*")
           .order("created_at", { ascending: false })
-          .limit(10)
+          .limit(50)
           .then(({ data: hist }) => { if (hist) setHistory(hist); });
       });
     } catch (err: any) {

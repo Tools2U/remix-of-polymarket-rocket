@@ -324,8 +324,8 @@ function calculateStats(trades: TradeResult[], strategyId: string, name: string,
     equityCurve.push({ time: t.exitTime, equity: +equity.toFixed(2) });
   }
 
-  const sampled = equityCurve.length > 200
-    ? equityCurve.filter((_, i) => i % Math.ceil(equityCurve.length / 200) === 0)
+  const sampled = equityCurve.length > 500
+    ? equityCurve.filter((_, i) => i % Math.ceil(equityCurve.length / 500) === 0)
     : equityCurve;
 
   return {
@@ -342,7 +342,7 @@ function calculateStats(trades: TradeResult[], strategyId: string, name: string,
     avgLoss,
     profitFactor,
     equityCurve: sampled,
-    trades: trades.slice(-50),
+    trades,
   };
 }
 
