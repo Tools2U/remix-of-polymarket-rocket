@@ -14,7 +14,7 @@ export interface PaperTrade {
   status: "filled" | "open";
   exitReason?: "sl" | "tp" | "timeout" | "signal";
   entryTime: number;
-  holdDuration: number; // seconds
+  holdDuration: number;
 }
 
 export interface PaperPortfolio {
@@ -28,6 +28,7 @@ export interface PaperPortfolio {
   maxDrawdown: number;
   bestTrade: number;
   worstTrade: number;
+  profitFactor: number;
   openPosition: {
     side: "YES" | "NO";
     entryPrice: number;
@@ -41,10 +42,9 @@ export interface PaperPortfolio {
 }
 
 const INITIAL_BALANCE = 10000;
-const POSITION_PCT = 0.06; // 6% per trade
+const POSITION_PCT = 0.06;
 const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal"];
 
-// ── PnL helper (matches backtest exactly) ──
 function calcPnl(side: "YES" | "NO", entry: number, exit: number, size: number): number {
   const pct = side === "YES"
     ? (exit - entry) / entry
@@ -52,7 +52,14 @@ function calcPnl(side: "YES" | "NO", entry: number, exit: number, size: number):
   return +(pct * size).toFixed(2);
 }
 
-// ── Strategy 1: Arb God — Mean reversion on 5-tick SMA ──
+function calcProfitFactor(trades: PaperTrade[]): number {
+  const grossWins = trades.filter(t => t.pnl > 0).reduce((s, t) => s + t.pnl, 0);
+  const grossLosses = Math.abs(trades.filter(t => t.pnl <= 0).reduce((s, t) => s + t.pnl, 0));
+  if (grossLosses === 0) return grossWins > 0 ? 999 : 0;
+  return +(grossWins / grossLosses).toFixed(2);
+}
+
+// ── Strategy 1: Arb God — Mean reversion on 5-tick SMA (bidirectional) ──
 function arbGodSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
   if (prices.length < 8) return { action: null, sl: 0, tp: 0 };
   const lookback = prices.slice(-5);
@@ -69,7 +76,7 @@ function arbGodSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: nu
   return { action: null, sl: 0, tp: 0 };
 }
 
-// ── Strategy 2: Latency Sniper — Momentum burst ──
+// ── Strategy 2: Latency Sniper — Momentum burst (long-only) ──
 function latencySniperSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
   if (prices.length < 10) return { action: null, sl: 0, tp: 0 };
   const current = prices[prices.length - 1];
@@ -91,7 +98,7 @@ function latencySniperSignal(prices: number[]): { action: "BUY" | "SELL" | null;
   return { action: null, sl: 0, tp: 0 };
 }
 
-// ── Strategy 3: Momentum Moon — Breakout ──
+// ── Strategy 3: Momentum Moon — Breakout (bidirectional) ──
 function momentumMoonSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
   if (prices.length < 15) return { action: null, sl: 0, tp: 0 };
   const lookback = prices.slice(-12, -1);
@@ -110,7 +117,7 @@ function momentumMoonSignal(prices: number[]): { action: "BUY" | "SELL" | null; 
   return { action: null, sl: 0, tp: 0 };
 }
 
-// ── Strategy 4: Maker Chad — Bollinger reversion ──
+// ── Strategy 4: Maker Chad — Bollinger reversion (bidirectional) ──
 function makerChadSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
   if (prices.length < 25) return { action: null, sl: 0, tp: 0 };
   const lookback = prices.slice(-20);
@@ -128,12 +135,16 @@ function makerChadSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl:
   return { action: null, sl: 0, tp: 0 };
 }
 
-// ── Strategy 5: RSI Mean Reverter — RSI extremes + ATR-based stops ──
+// ── Strategy 5: RSI Mean Reverter — RSI extremes + ATR-based stops (bidirectional) ──
 function rsiReversalSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
   if (prices.length < 20) return { action: null, sl: 0, tp: 0 };
   
   const period = 14;
-  const changes = prices.slice(-period - 1).map((p, i, arr) => i === 0 ? 0 : p - arr[i - 1]).slice(1);
+  const slice = prices.slice(-(period + 1));
+  const changes: number[] = [];
+  for (let i = 1; i < slice.length; i++) {
+    changes.push(slice[i] - slice[i - 1]);
+  }
   let avgGain = 0, avgLoss = 0;
   for (const c of changes) {
     if (c > 0) avgGain += c;
@@ -145,7 +156,7 @@ function rsiReversalSignal(prices: number[]): { action: "BUY" | "SELL" | null; s
   const rsi = 100 - (100 / (1 + rs));
   
   const atrPeriod = 10;
-  const recentPrices = prices.slice(-atrPeriod - 1);
+  const recentPrices = prices.slice(-(atrPeriod + 1));
   let atrSum = 0;
   for (let i = 1; i < recentPrices.length; i++) {
     atrSum += Math.abs(recentPrices[i] - recentPrices[i - 1]);
@@ -175,7 +186,7 @@ const MAX_HOLD_SEC: Record<StrategyName, number> = {
 // Which strategies can go short
 const CAN_SHORT: Record<StrategyName, boolean> = {
   arb_god: true,
-  latency_sniper: false, // momentum-only, long bias
+  latency_sniper: false,
   momentum_moon: true,
   maker_chad: true,
   rsi_reversal: true,
@@ -218,10 +229,25 @@ function createEmptyPortfolio(s: StrategyName): PaperPortfolio {
     maxDrawdown: 0,
     bestTrade: 0,
     worstTrade: 0,
+    profitFactor: 0,
     openPosition: null,
     trades: [],
     equityCurve: [],
   };
+}
+
+function updatePortfolioStats(p: PaperPortfolio): void {
+  const wins = p.trades.filter(t => t.pnl > 0);
+  p.tradesCount = p.trades.length;
+  p.winRate = p.tradesCount > 0 ? +((wins.length / p.tradesCount) * 100).toFixed(1) : 0;
+  p.totalPnl = +(p.equity - INITIAL_BALANCE).toFixed(2);
+  p.profitFactor = calcProfitFactor(p.trades);
+
+  if (p.tradesCount > 0) {
+    const pnls = p.trades.map(t => t.pnl);
+    p.bestTrade = +Math.max(...pnls).toFixed(2);
+    p.worstTrade = +Math.min(...pnls).toFixed(2);
+  }
 }
 
 export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrategies?: Set<StrategyName>) => {
@@ -260,8 +286,6 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
             let balance = INITIAL_BALANCE;
             let peak = INITIAL_BALANCE;
             let maxDD = 0;
-            let best = -Infinity;
-            let worst = Infinity;
 
             for (const t of stratTrades) {
               const pnl = Number(t.pnl);
@@ -269,8 +293,6 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
               if (balance > peak) peak = balance;
               const dd = peak - balance;
               if (dd > maxDD) maxDD = dd;
-              if (pnl > best) best = pnl;
-              if (pnl < worst) worst = pnl;
 
               const entryTime = new Date(t.entry_time).getTime();
               const exitTime = new Date(t.exit_time).getTime();
@@ -293,13 +315,8 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
 
             p.balance = balance;
             p.equity = balance;
-            p.totalPnl = +(balance - INITIAL_BALANCE).toFixed(2);
-            p.tradesCount = p.trades.length;
             p.maxDrawdown = +maxDD.toFixed(2);
-            p.bestTrade = best === -Infinity ? 0 : +best.toFixed(2);
-            p.worstTrade = worst === Infinity ? 0 : +worst.toFixed(2);
-            const wins = p.trades.filter(t => t.pnl > 0).length;
-            p.winRate = p.tradesCount > 0 ? +((wins / p.tradesCount) * 100).toFixed(1) : 0;
+            updatePortfolioStats(p);
             next[s] = p;
           }
           return next;
@@ -330,10 +347,8 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
         // Skip if strategy is paused
         if (activeStrategies && !activeStrategies.has(id)) {
           next[id] = { ...next[id] };
-          // Still update equity for open positions but don't open new ones
           const p = next[id];
           if (p.openPosition) {
-            // Force close open position when paused
             const pnl = calcPnl(p.openPosition.side, p.openPosition.entryPrice, btcPrice, p.openPosition.size);
             const trade: PaperTrade = {
               id: `${id}-${now}-pause`,
@@ -354,10 +369,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
             p.balance = +(p.balance + pnl).toFixed(2);
             p.openPosition = null;
             p.equity = p.balance;
-            p.totalPnl = +(p.equity - INITIAL_BALANCE).toFixed(2);
-            const wins = p.trades.filter(t => t.pnl > 0).length;
-            p.tradesCount = p.trades.length;
-            p.winRate = p.tradesCount > 0 ? +((wins / p.tradesCount) * 100).toFixed(1) : 0;
+            updatePortfolioStats(p);
           }
           return;
         }
@@ -368,7 +380,6 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
         // ── ENTRY ──
         if (!p.openPosition && signal.action && posSize > 10) {
           const side: "YES" | "NO" = signal.action === "BUY" ? "YES" : "NO";
-          // Respect short capability
           if (side === "NO" && !CAN_SHORT[id]) {
             // Skip — this strategy is long-only
           } else {
@@ -423,12 +434,6 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
             p.trades = [trade, ...p.trades];
             p.balance = +(p.balance + pnl).toFixed(2);
             p.openPosition = null;
-
-            const wins = p.trades.filter(t => t.pnl > 0).length;
-            p.tradesCount = p.trades.length;
-            p.winRate = p.tradesCount > 0 ? +((wins / p.tradesCount) * 100).toFixed(1) : 0;
-            if (pnl > p.bestTrade) p.bestTrade = +pnl.toFixed(2);
-            if (pnl < p.worstTrade) p.worstTrade = +pnl.toFixed(2);
           }
         }
 
@@ -440,12 +445,13 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
           p.equity = p.balance;
         }
 
-        p.totalPnl = +(p.equity - INITIAL_BALANCE).toFixed(2);
-
         // Track max drawdown
         const peak = Math.max(INITIAL_BALANCE, ...p.equityCurve.map(e => e.equity), p.equity);
         const currentDD = peak - p.equity;
         if (currentDD > p.maxDrawdown) p.maxDrawdown = +currentDD.toFixed(2);
+
+        // Update stats
+        updatePortfolioStats(p);
 
         if (tickCount.current % 3 === 0) {
           p.equityCurve = [...p.equityCurve, { time: now, equity: p.equity }].slice(-500);

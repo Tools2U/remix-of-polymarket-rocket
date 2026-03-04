@@ -41,17 +41,30 @@ const EXIT_LABELS: Record<string, string> = {
 const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal"];
 
 const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ portfolios, allTrades, totalPnl, totalEquity, btcPrice, activeStrategies }, ref) => {
-  // Merge equity curves
+  // Merge equity curves with forward-fill to avoid gaps
   const mergedCurve = () => {
-    const map = new Map<number, Record<string, number>>();
+    const allTimes = new Set<number>();
     for (const id of STRATEGIES) {
       for (const pt of portfolios[id].equityCurve) {
-        const existing = map.get(pt.time) || { time: pt.time };
-        existing[id] = pt.equity;
-        map.set(pt.time, existing);
+        allTimes.add(pt.time);
       }
     }
-    return Array.from(map.values()).sort((a, b) => (a.time as number) - (b.time as number));
+    const sortedTimes = Array.from(allTimes).sort((a, b) => a - b);
+    const lastKnown: Record<string, number> = {};
+    
+    return sortedTimes.map(time => {
+      const point: Record<string, number> = { time };
+      for (const id of STRATEGIES) {
+        const match = portfolios[id].equityCurve.find(pt => pt.time === time);
+        if (match) {
+          lastKnown[id] = match.equity;
+          point[id] = match.equity;
+        } else if (lastKnown[id] !== undefined) {
+          point[id] = lastKnown[id];
+        }
+      }
+      return point;
+    });
   };
 
   const hasData = STRATEGIES.some(s => portfolios[s].equityCurve.length > 2);
@@ -60,22 +73,29 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
   const totalTrades = STRATEGIES.reduce((s, id) => s + portfolios[id].tradesCount, 0);
   const totalWins = STRATEGIES.reduce((s, id) => s + portfolios[id].trades.filter(t => t.pnl > 0).length, 0);
   const overallWinRate = totalTrades > 0 ? ((totalWins / totalTrades) * 100).toFixed(1) : "0.0";
-  const maxDD = Math.max(...STRATEGIES.map(id => portfolios[id].maxDrawdown));
+  const maxDD = Math.max(...STRATEGIES.map(id => portfolios[id].maxDrawdown), 0);
   const bestTrade = totalTrades > 0 ? Math.max(...STRATEGIES.map(id => portfolios[id].bestTrade)) : 0;
   const worstTrade = totalTrades > 0 ? Math.min(...STRATEGIES.map(id => portfolios[id].worstTrade)) : 0;
   const activeCount = activeStrategies ? activeStrategies.size : 5;
 
+  // Aggregate profit factor
+  const allPaperTrades = STRATEGIES.flatMap(id => portfolios[id].trades);
+  const grossWins = allPaperTrades.filter(t => t.pnl > 0).reduce((s, t) => s + t.pnl, 0);
+  const grossLosses = Math.abs(allPaperTrades.filter(t => t.pnl <= 0).reduce((s, t) => s + t.pnl, 0));
+  const overallPF = grossLosses > 0 ? (grossWins / grossLosses).toFixed(2) : grossWins > 0 ? "∞" : "0.00";
+
   return (
     <div ref={ref} className="space-y-4">
       {/* Aggregate stats banner */}
-      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-7 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 lg:grid-cols-8 gap-3">
         {[
           { label: "Total Equity", value: `$${totalEquity.toLocaleString()}`, color: "text-foreground" },
           { label: "Total P&L", value: `${totalPnl >= 0 ? "+" : ""}$${totalPnl.toFixed(2)}`, color: totalPnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]" },
           { label: "BTC Price", value: `$${btcPrice.toLocaleString()}`, color: "text-foreground" },
           { label: "Total Trades", value: totalTrades.toLocaleString(), color: "text-foreground" },
           { label: "Win Rate", value: `${overallWinRate}%`, color: "text-foreground" },
-          { label: "Max Drawdown", value: `-$${maxDD.toFixed(2)}`, color: "text-[hsl(var(--loss))]" },
+          { label: "Max Drawdown", value: maxDD > 0 ? `-$${maxDD.toFixed(2)}` : "$0.00", color: "text-[hsl(var(--loss))]" },
+          { label: "Profit Factor", value: `${overallPF}x`, color: "text-foreground" },
           { label: "Active", value: `${activeCount}/5`, color: "text-foreground" },
         ].map(stat => (
           <motion.div
@@ -135,10 +155,11 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
                   </div>
                 </div>
 
-                <div className="grid grid-cols-3 gap-1 text-[10px] font-mono text-muted-foreground">
+                <div className="grid grid-cols-2 gap-1 text-[10px] font-mono text-muted-foreground">
                   <div>WR: <span className="text-foreground font-semibold">{p.winRate}%</span></div>
                   <div>Trades: <span className="text-foreground font-semibold">{p.tradesCount}</span></div>
                   <div>DD: <span className="text-[hsl(var(--loss))]">-${p.maxDrawdown.toFixed(0)}</span></div>
+                  <div>PF: <span className="text-foreground font-semibold">{p.profitFactor}x</span></div>
                 </div>
 
                 {p.openPosition && (
@@ -248,7 +269,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
                 </tr>
               </thead>
               <tbody>
-                {allTrades.slice(0, 200).map((t) => (
+                {allTrades.slice(0, 500).map((t) => (
                   <tr key={t.id} className="border-t border-border/50 hover:bg-muted/30">
                     <td className="py-1.5 px-2">{new Date(t.timestamp).toLocaleTimeString()}</td>
                     <td className="py-1.5 px-2">{STRATEGY_META[t.strategy]?.emoji} {STRATEGY_META[t.strategy]?.name}</td>
