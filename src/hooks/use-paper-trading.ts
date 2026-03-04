@@ -13,6 +13,8 @@ export interface PaperTrade {
   pnl: number;
   status: "filled" | "open";
   exitReason?: "sl" | "tp" | "timeout" | "signal";
+  entryTime: number;
+  holdDuration: number; // seconds
 }
 
 export interface PaperPortfolio {
@@ -39,7 +41,7 @@ export interface PaperPortfolio {
 }
 
 const INITIAL_BALANCE = 10000;
-const POSITION_PCT = 0.06; // 6% per trade — bigger positions
+const POSITION_PCT = 0.06; // 6% per trade
 const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal"];
 
 // ── PnL helper (matches backtest exactly) ──
@@ -60,6 +62,9 @@ function arbGodSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: nu
 
   if (deviation < -0.00025) {
     return { action: "BUY", sl: current * 0.9955, tp: current * 1.0035 };
+  }
+  if (deviation > 0.00025) {
+    return { action: "SELL", sl: current * 1.0045, tp: current * 0.9965 };
   }
   return { action: null, sl: 0, tp: 0 };
 }
@@ -127,7 +132,6 @@ function makerChadSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl:
 function rsiReversalSignal(prices: number[]): { action: "BUY" | "SELL" | null; sl: number; tp: number } {
   if (prices.length < 20) return { action: null, sl: 0, tp: 0 };
   
-  // Calculate RSI(14)
   const period = 14;
   const changes = prices.slice(-period - 1).map((p, i, arr) => i === 0 ? 0 : p - arr[i - 1]).slice(1);
   let avgGain = 0, avgLoss = 0;
@@ -140,7 +144,6 @@ function rsiReversalSignal(prices: number[]): { action: "BUY" | "SELL" | null; s
   const rs = avgLoss > 0 ? avgGain / avgLoss : 100;
   const rsi = 100 - (100 / (1 + rs));
   
-  // Calculate ATR(10)
   const atrPeriod = 10;
   const recentPrices = prices.slice(-atrPeriod - 1);
   let atrSum = 0;
@@ -169,6 +172,15 @@ const MAX_HOLD_SEC: Record<StrategyName, number> = {
   rsi_reversal: 120,
 };
 
+// Which strategies can go short
+const CAN_SHORT: Record<StrategyName, boolean> = {
+  arb_god: true,
+  latency_sniper: false, // momentum-only, long bias
+  momentum_moon: true,
+  maker_chad: true,
+  rsi_reversal: true,
+};
+
 // Save trade to DB (fire-and-forget)
 const persistedIds = new Set<string>();
 
@@ -183,7 +195,7 @@ function persistTrade(trade: PaperTrade) {
     exit_price: trade.exitPrice,
     size: trade.size,
     pnl: trade.pnl,
-    entry_time: new Date(trade.timestamp - 10000).toISOString(),
+    entry_time: new Date(trade.entryTime).toISOString(),
     exit_time: new Date(trade.timestamp).toISOString(),
     exit_reason: trade.exitReason || null,
   }).then(({ error }) => {
@@ -212,7 +224,7 @@ function createEmptyPortfolio(s: StrategyName): PaperPortfolio {
   };
 }
 
-export const usePaperTrading = (btcPrice: number, volume24h: number) => {
+export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrategies?: Set<StrategyName>) => {
   const [portfolios, setPortfolios] = useState<Record<StrategyName, PaperPortfolio>>(() => {
     const initial: Record<string, PaperPortfolio> = {};
     for (const s of STRATEGIES) {
@@ -260,9 +272,14 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
               if (pnl > best) best = pnl;
               if (pnl < worst) worst = pnl;
 
+              const entryTime = new Date(t.entry_time).getTime();
+              const exitTime = new Date(t.exit_time).getTime();
+
               p.trades.push({
                 id: t.id,
-                timestamp: new Date(t.exit_time).getTime(),
+                timestamp: exitTime,
+                entryTime,
+                holdDuration: Math.round((exitTime - entryTime) / 1000),
                 strategy: t.strategy as StrategyName,
                 side: t.side as "YES" | "NO",
                 entryPrice: Number(t.entry_price),
@@ -310,14 +327,50 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
         id: StrategyName,
         signal: { action: "BUY" | "SELL" | null; sl: number; tp: number },
       ) => {
+        // Skip if strategy is paused
+        if (activeStrategies && !activeStrategies.has(id)) {
+          next[id] = { ...next[id] };
+          // Still update equity for open positions but don't open new ones
+          const p = next[id];
+          if (p.openPosition) {
+            // Force close open position when paused
+            const pnl = calcPnl(p.openPosition.side, p.openPosition.entryPrice, btcPrice, p.openPosition.size);
+            const trade: PaperTrade = {
+              id: `${id}-${now}-pause`,
+              timestamp: now,
+              entryTime: p.openPosition.entryTime,
+              holdDuration: Math.round((now - p.openPosition.entryTime) / 1000),
+              strategy: id,
+              side: p.openPosition.side,
+              entryPrice: p.openPosition.entryPrice,
+              exitPrice: btcPrice,
+              size: p.openPosition.size,
+              pnl,
+              status: "filled",
+              exitReason: "signal",
+            };
+            persistTrade(trade);
+            p.trades = [trade, ...p.trades];
+            p.balance = +(p.balance + pnl).toFixed(2);
+            p.openPosition = null;
+            p.equity = p.balance;
+            p.totalPnl = +(p.equity - INITIAL_BALANCE).toFixed(2);
+            const wins = p.trades.filter(t => t.pnl > 0).length;
+            p.tradesCount = p.trades.length;
+            p.winRate = p.tradesCount > 0 ? +((wins / p.tradesCount) * 100).toFixed(1) : 0;
+          }
+          return;
+        }
+
         const p = { ...next[id] };
         const posSize = Math.floor(p.balance * POSITION_PCT);
 
         // ── ENTRY ──
         if (!p.openPosition && signal.action && posSize > 10) {
           const side: "YES" | "NO" = signal.action === "BUY" ? "YES" : "NO";
-          if (side === "NO" && id !== "momentum_moon" && id !== "maker_chad" && id !== "rsi_reversal") {
-            // arb_god and latency_sniper are long-only
+          // Respect short capability
+          if (side === "NO" && !CAN_SHORT[id]) {
+            // Skip — this strategy is long-only
           } else {
             p.openPosition = {
               side,
@@ -353,6 +406,8 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
             const trade: PaperTrade = {
               id: `${id}-${now}`,
               timestamp: now,
+              entryTime: p.openPosition.entryTime,
+              holdDuration: Math.round(elapsedSec),
               strategy: id,
               side: p.openPosition.side,
               entryPrice: p.openPosition.entryPrice,
@@ -407,7 +462,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number) => {
 
       return next;
     });
-  }, [btcPrice]);
+  }, [btcPrice, activeStrategies]);
 
   const allTrades = Object.values(portfolios)
     .flatMap(p => p.trades)

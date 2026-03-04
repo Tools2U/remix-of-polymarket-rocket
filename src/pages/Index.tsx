@@ -1,5 +1,7 @@
+import { useMemo, useState, useCallback } from "react";
 import { useTradingData } from "@/hooks/use-trading-data";
 import { usePaperTrading } from "@/hooks/use-paper-trading";
+import { type StrategyName } from "@/lib/mock-data";
 import TopBar from "@/components/dashboard/TopBar";
 import StrategyCard from "@/components/dashboard/StrategyCard";
 import BacktestTab from "@/components/dashboard/BacktestTab";
@@ -40,9 +42,30 @@ class ErrorBoundary extends Component<{ children: ReactNode; fallback?: ReactNod
   }
 }
 
+const ALL_STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal"];
+
 const Index = () => {
   const { marketData, strategies, toggleStrategy, polymarkets, dataStatus, apiStatus } = useTradingData();
-  const { portfolios, allTrades, totalPnl, totalEquity } = usePaperTrading(marketData.btcPrice, marketData.volume24h);
+  
+  // Track which strategies are active for paper trading
+  const [activeStrategySet, setActiveStrategySet] = useState<Set<StrategyName>>(
+    () => new Set(ALL_STRATEGIES)
+  );
+
+  const handleToggleStrategy = useCallback((id: string) => {
+    const stratId = id as StrategyName;
+    setActiveStrategySet(prev => {
+      const next = new Set(prev);
+      if (next.has(stratId)) next.delete(stratId);
+      else next.add(stratId);
+      return next;
+    });
+    toggleStrategy(id);
+  }, [toggleStrategy]);
+
+  const { portfolios, allTrades, totalPnl, totalEquity } = usePaperTrading(
+    marketData.btcPrice, marketData.volume24h, activeStrategySet
+  );
 
   // Merge paper trading stats into strategy cards for live dashboard
   const enrichedStrategies = strategies.map(s => ({
@@ -50,17 +73,21 @@ const Index = () => {
     totalPnl: portfolios[s.id]?.totalPnl ?? 0,
     winRate: portfolios[s.id]?.winRate ?? 0,
     tradesCount: portfolios[s.id]?.tradesCount ?? 0,
+    status: activeStrategySet.has(s.id) ? "active" as const : "paused" as const,
   }));
 
   // Build PnL chart data from all trades
-  const pnlChartData = allTrades
-    .slice()
-    .reverse()
-    .reduce<{ time: string; pnl: number }[]>((acc, t) => {
-      const cumPnl = (acc.length > 0 ? acc[acc.length - 1].pnl : 0) + t.pnl;
-      acc.push({ time: new Date(t.timestamp).toLocaleTimeString(), pnl: +cumPnl.toFixed(2) });
-      return acc;
-    }, []);
+  const pnlChartData = useMemo(() =>
+    allTrades
+      .slice()
+      .reverse()
+      .reduce<{ time: string; pnl: number }[]>((acc, t) => {
+        const cumPnl = (acc.length > 0 ? acc[acc.length - 1].pnl : 0) + t.pnl;
+        acc.push({ time: new Date(t.timestamp).toLocaleTimeString(), pnl: +cumPnl.toFixed(2) });
+        return acc;
+      }, []),
+    [allTrades]
+  );
 
   return (
     <ErrorBoundary>
@@ -81,7 +108,7 @@ const Index = () => {
             <div>
               <span className="text-[hsl(var(--warning))] font-semibold">API Keys Required for Live Trading</span>
               <span className="text-muted-foreground ml-2">
-                Paper trading & backtesting work without keys. 5 strategies running.
+                Paper trading & backtesting work without keys. {activeStrategySet.size} strategies active.
               </span>
             </div>
           </motion.div>
@@ -117,6 +144,7 @@ const Index = () => {
               totalPnl={totalPnl}
               totalEquity={totalEquity}
               btcPrice={marketData.btcPrice}
+              activeStrategies={activeStrategySet}
             />
           </TabsContent>
 
@@ -128,7 +156,7 @@ const Index = () => {
             {/* Strategy cards with paper trading stats */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
               {enrichedStrategies.map((s) => (
-                <StrategyCard key={s.id} strategy={s} onToggle={toggleStrategy} />
+                <StrategyCard key={s.id} strategy={s} onToggle={handleToggleStrategy} />
               ))}
             </div>
 
@@ -136,7 +164,7 @@ const Index = () => {
             {pnlChartData.length >= 2 && (
               <div className="rounded-lg border border-border bg-card p-4 card-glow">
                 <h2 className="text-sm font-semibold text-foreground font-[Space_Grotesk] flex items-center gap-2 mb-3">
-                  📈 Cumulative P&L — 5 Strategies Combined
+                  📈 Cumulative P&L — {activeStrategySet.size} Strategies Combined
                 </h2>
                 <div className="h-[300px]">
                   <PnlChart data={pnlChartData} />
