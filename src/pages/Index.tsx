@@ -47,7 +47,6 @@ const ALL_STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_m
 const Index = () => {
   const { marketData, strategies, toggleStrategy, polymarkets, dataStatus, apiStatus } = useTradingData();
   
-  // Track which strategies are active for paper trading
   const [activeStrategySet, setActiveStrategySet] = useState<Set<StrategyName>>(
     () => new Set(ALL_STRATEGIES)
   );
@@ -67,7 +66,7 @@ const Index = () => {
     marketData.btcPrice, marketData.volume24h, activeStrategySet
   );
 
-  // Merge paper trading stats into strategy cards for live dashboard
+  // Merge paper trading stats into strategy cards
   const enrichedStrategies = strategies.map(s => ({
     ...s,
     totalPnl: portfolios[s.id]?.totalPnl ?? 0,
@@ -76,7 +75,7 @@ const Index = () => {
     status: activeStrategySet.has(s.id) ? "active" as const : "paused" as const,
   }));
 
-  // Build PnL chart data from all trades
+  // Build PnL chart data
   const pnlChartData = useMemo(() =>
     allTrades
       .slice()
@@ -88,6 +87,11 @@ const Index = () => {
       }, []),
     [allTrades]
   );
+
+  // Aggregate profit factor for Live Dashboard
+  const grossWins = allTrades.filter(t => t.pnl > 0).reduce((s, t) => s + t.pnl, 0);
+  const grossLosses = Math.abs(allTrades.filter(t => t.pnl <= 0).reduce((s, t) => s + t.pnl, 0));
+  const overallPF = grossLosses > 0 ? (grossWins / grossLosses).toFixed(2) : grossWins > 0 ? "∞" : "0.00";
 
   return (
     <ErrorBoundary>
@@ -153,7 +157,7 @@ const Index = () => {
           </TabsContent>
 
           <TabsContent value="dashboard" className="space-y-4">
-            {/* Strategy cards with paper trading stats */}
+            {/* Strategy cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
               {enrichedStrategies.map((s) => (
                 <StrategyCard key={s.id} strategy={s} onToggle={handleToggleStrategy} />
@@ -173,13 +177,14 @@ const Index = () => {
             )}
 
             {/* Aggregate Stats */}
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+            <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
               {[
                 { label: "Total Trades", value: allTrades.length.toLocaleString(), emoji: "📊" },
                 { label: "Win Rate", value: `${allTrades.length > 0 ? ((allTrades.filter(t => t.pnl > 0).length / allTrades.length) * 100).toFixed(1) : "0.0"}%`, emoji: "🎯" },
                 { label: "Total P&L", value: `${totalPnl >= 0 ? "+" : ""}$${totalPnl.toFixed(2)}`, emoji: "💰" },
                 { label: "Total Equity", value: `$${totalEquity.toLocaleString()}`, emoji: "🏦" },
-                { label: "Best Trade", value: allTrades.length > 0 ? `+$${Math.max(...allTrades.map(t => t.pnl)).toFixed(2)}` : "$0.00", emoji: "🏆" },
+                { label: "Profit Factor", value: `${overallPF}x`, emoji: "📐" },
+                { label: "Best Trade", value: allTrades.length > 0 ? `$${Math.max(...allTrades.map(t => t.pnl)).toFixed(2)}` : "$0.00", emoji: "🏆" },
               ].map(stat => (
                 <motion.div
                   key={stat.label}

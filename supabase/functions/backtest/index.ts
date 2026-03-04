@@ -108,12 +108,12 @@ function calcPnl(side: "YES" | "NO", entry: number, exit: number, size: number):
   return +(pct * size).toFixed(2);
 }
 
-// ── Strategy 1: Arb God ──
+// ── Strategy 1: Arb God (bidirectional mean reversion) ──
 function runArbGod(candles: Candle[]): TradeResult[] {
   const trades: TradeResult[] = [];
   const lookback = 5;
   const size = POSITION_SIZE.arb_god;
-  let pos: { entry: number; time: number; sl: number; tp: number; age: number } | null = null;
+  let pos: { entry: number; time: number; side: "YES" | "NO"; sl: number; tp: number; age: number } | null = null;
 
   for (let i = lookback; i < candles.length; i++) {
     const avg = candles.slice(i - lookback, i).reduce((s, c) => s + c.close, 0) / lookback;
@@ -121,23 +121,31 @@ function runArbGod(candles: Candle[]): TradeResult[] {
 
     if (!pos && deviation < -0.0025) {
       const entry = candles[i].close;
-      pos = { entry, time: candles[i].openTime, sl: entry * 0.9955, tp: entry * 1.0035, age: 0 };
+      pos = { entry, time: candles[i].openTime, side: "YES", sl: entry * 0.9955, tp: entry * 1.0035, age: 0 };
+    } else if (!pos && deviation > 0.0025) {
+      const entry = candles[i].close;
+      pos = { entry, time: candles[i].openTime, side: "NO", sl: entry * 1.0045, tp: entry * 0.9965, age: 0 };
     } else if (pos) {
       pos.age++;
       const price = candles[i].close;
       let exitReason: TradeResult["exitReason"] | null = null;
       let exitPrice = price;
 
-      if (candles[i].low <= pos.sl) { exitReason = "sl"; exitPrice = pos.sl; }
-      else if (candles[i].high >= pos.tp) { exitReason = "tp"; exitPrice = pos.tp; }
-      else if (deviation > 0.001) { exitReason = "signal"; }
-      else if (pos.age >= 8) { exitReason = "timeout"; }
+      if (pos.side === "YES") {
+        if (candles[i].low <= pos.sl) { exitReason = "sl"; exitPrice = pos.sl; }
+        else if (candles[i].high >= pos.tp) { exitReason = "tp"; exitPrice = pos.tp; }
+      } else {
+        if (candles[i].high >= pos.sl) { exitReason = "sl"; exitPrice = pos.sl; }
+        else if (candles[i].low <= pos.tp) { exitReason = "tp"; exitPrice = pos.tp; }
+      }
+      if (!exitReason && Math.abs(deviation) < 0.0005) exitReason = "signal";
+      if (!exitReason && pos.age >= 8) exitReason = "timeout";
 
       if (exitReason) {
         trades.push({
           entryTime: pos.time, exitTime: candles[i].openTime,
-          side: "YES", entryPrice: pos.entry, exitPrice,
-          size, pnl: calcPnl("YES", pos.entry, exitPrice, size), exitReason,
+          side: pos.side, entryPrice: pos.entry, exitPrice,
+          size, pnl: calcPnl(pos.side, pos.entry, exitPrice, size), exitReason,
         });
         pos = null;
       }
@@ -146,7 +154,7 @@ function runArbGod(candles: Candle[]): TradeResult[] {
   return trades;
 }
 
-// ── Strategy 2: Latency Sniper ──
+// ── Strategy 2: Latency Sniper (long-only momentum) ──
 function runLatencySniper(candles: Candle[]): TradeResult[] {
   const trades: TradeResult[] = [];
   const volLookback = 20;
@@ -183,7 +191,7 @@ function runLatencySniper(candles: Candle[]): TradeResult[] {
   return trades;
 }
 
-// ── Strategy 3: Momentum Moon ──
+// ── Strategy 3: Momentum Moon (bidirectional breakout) ──
 function runMomentumMoon(candles: Candle[]): TradeResult[] {
   const trades: TradeResult[] = [];
   const lookback = 12;
@@ -229,7 +237,7 @@ function runMomentumMoon(candles: Candle[]): TradeResult[] {
   return trades;
 }
 
-// ── Strategy 4: Maker Chad ──
+// ── Strategy 4: Maker Chad (bidirectional Bollinger reversion) ──
 function runMakerChad(candles: Candle[]): TradeResult[] {
   const trades: TradeResult[] = [];
   const lookback = 20;
@@ -276,7 +284,7 @@ function runMakerChad(candles: Candle[]): TradeResult[] {
   return trades;
 }
 
-// ── Strategy 5: RSI Mean Reverter — RSI extremes + ATR-based stops ──
+// ── Strategy 5: RSI Mean Reverter (bidirectional RSI + ATR) ──
 function runRsiReversal(candles: Candle[]): TradeResult[] {
   const trades: TradeResult[] = [];
   const rsiPeriod = 14;
@@ -284,22 +292,20 @@ function runRsiReversal(candles: Candle[]): TradeResult[] {
   const size = POSITION_SIZE.rsi_reversal;
   let pos: { entry: number; time: number; side: "YES" | "NO"; sl: number; tp: number; age: number } | null = null;
 
-  for (let i = Math.max(rsiPeriod + 1, atrPeriod + 1); i < candles.length; i++) {
-    // RSI
-    const changes = [];
-    for (let j = i - rsiPeriod; j <= i; j++) {
-      changes.push(candles[j].close - candles[j - 1].close);
-    }
+  const minIdx = Math.max(rsiPeriod + 1, atrPeriod + 1);
+  for (let i = minIdx; i < candles.length; i++) {
+    // RSI calculation (exactly rsiPeriod changes)
     let avgGain = 0, avgLoss = 0;
-    for (const c of changes) {
-      if (c > 0) avgGain += c; else avgLoss += Math.abs(c);
+    for (let j = i - rsiPeriod + 1; j <= i; j++) {
+      const change = candles[j].close - candles[j - 1].close;
+      if (change > 0) avgGain += change; else avgLoss += Math.abs(change);
     }
     avgGain /= rsiPeriod;
     avgLoss /= rsiPeriod;
     const rs = avgLoss > 0 ? avgGain / avgLoss : 100;
     const rsi = 100 - (100 / (1 + rs));
 
-    // ATR
+    // True Range ATR
     let atrSum = 0;
     for (let j = i - atrPeriod + 1; j <= i; j++) {
       const tr = Math.max(
@@ -329,7 +335,6 @@ function runRsiReversal(candles: Candle[]): TradeResult[] {
         if (candles[i].high >= pos.sl) { exitReason = "sl"; exitPrice = pos.sl; }
         else if (candles[i].low <= pos.tp) { exitReason = "tp"; exitPrice = pos.tp; }
       }
-      // RSI mean-reversion signal
       if (!exitReason && rsi > 40 && rsi < 60) exitReason = "signal";
       if (!exitReason && pos.age >= 12) exitReason = "timeout";
 
