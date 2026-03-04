@@ -5,7 +5,6 @@ import { motion } from "framer-motion";
 import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
 } from "recharts";
-import { ScrollArea } from "@/components/ui/scroll-area";
 
 interface PaperTradingTabProps {
   portfolios: Record<StrategyName, PaperPortfolio>;
@@ -13,6 +12,7 @@ interface PaperTradingTabProps {
   totalPnl: number;
   totalEquity: number;
   btcPrice: number;
+  activeStrategies?: Set<StrategyName>;
 }
 
 const STRATEGY_META: Record<StrategyName, { name: string; emoji: string }> = {
@@ -40,7 +40,7 @@ const EXIT_LABELS: Record<string, string> = {
 
 const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal"];
 
-const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ portfolios, allTrades, totalPnl, totalEquity, btcPrice }, ref) => {
+const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ portfolios, allTrades, totalPnl, totalEquity, btcPrice, activeStrategies }, ref) => {
   // Merge equity curves
   const mergedCurve = () => {
     const map = new Map<number, Record<string, number>>();
@@ -63,6 +63,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
   const maxDD = Math.max(...STRATEGIES.map(id => portfolios[id].maxDrawdown));
   const bestTrade = totalTrades > 0 ? Math.max(...STRATEGIES.map(id => portfolios[id].bestTrade)) : 0;
   const worstTrade = totalTrades > 0 ? Math.min(...STRATEGIES.map(id => portfolios[id].worstTrade)) : 0;
+  const activeCount = activeStrategies ? activeStrategies.size : 5;
 
   return (
     <div ref={ref} className="space-y-4">
@@ -75,7 +76,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
           { label: "Total Trades", value: totalTrades.toLocaleString(), color: "text-foreground" },
           { label: "Win Rate", value: `${overallWinRate}%`, color: "text-foreground" },
           { label: "Max Drawdown", value: `-$${maxDD.toFixed(2)}`, color: "text-[hsl(var(--loss))]" },
-          { label: "Best Trade", value: `+$${bestTrade.toFixed(2)}`, color: "text-[hsl(var(--profit))]" },
+          { label: "Active", value: `${activeCount}/5`, color: "text-foreground" },
         ].map(stat => (
           <motion.div
             key={stat.label}
@@ -93,13 +94,16 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
         {STRATEGIES.map((id, i) => {
           const p = portfolios[id];
           const meta = STRATEGY_META[id];
+          const isActive = !activeStrategies || activeStrategies.has(id);
           return (
             <motion.div
               key={id}
               initial={{ opacity: 0, y: 20 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ delay: i * 0.08 }}
-              className="rounded-lg border border-border bg-card p-4 card-glow relative overflow-hidden"
+              className={`rounded-lg border bg-card p-4 card-glow relative overflow-hidden ${
+                isActive ? "border-border" : "border-border/50 opacity-60"
+              }`}
             >
               <div className="relative z-10">
                 <div className="flex items-center justify-between mb-3">
@@ -108,9 +112,12 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
                     <h3 className="text-xs font-semibold text-foreground font-[Space_Grotesk]">{meta.name}</h3>
                   </div>
                   <div className="flex items-center gap-1">
-                    <div className={`w-2 h-2 rounded-full ${p.openPosition ? "bg-[hsl(var(--warning))]" : "bg-[hsl(var(--profit))]"}`} style={!p.openPosition ? { animation: "pulse-green 2s infinite" } : undefined} />
+                    <div className={`w-2 h-2 rounded-full ${
+                      !isActive ? "bg-[hsl(var(--loss))]" :
+                      p.openPosition ? "bg-[hsl(var(--warning))]" : "bg-[hsl(var(--profit))]"
+                    }`} style={isActive && !p.openPosition ? { animation: "pulse-green 2s infinite" } : undefined} />
                     <span className="text-[10px] text-muted-foreground uppercase">
-                      {p.openPosition ? "IN TRADE" : "SCANNING"}
+                      {!isActive ? "PAUSED" : p.openPosition ? "IN TRADE" : "SCANNING"}
                     </span>
                   </div>
                 </div>
@@ -157,7 +164,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
       {hasData && (
         <div className="rounded-lg border border-border bg-card p-4">
           <h3 className="text-sm font-semibold text-foreground font-[Space_Grotesk] mb-3">
-            📈 Live Paper Equity Curves — 5 Strategies
+            📈 Live Paper Equity Curves — {activeCount} Strategies
           </h3>
           <div className="h-[340px]">
             <ResponsiveContainer width="100%" height="100%">
@@ -236,6 +243,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
                   <th className="text-right py-1.5 px-2">Exit</th>
                   <th className="text-right py-1.5 px-2">Size</th>
                   <th className="text-right py-1.5 px-2">PnL</th>
+                  <th className="text-right py-1.5 px-2">Hold</th>
                   <th className="text-left py-1.5 px-2">Exit Reason</th>
                 </tr>
               </thead>
@@ -252,6 +260,9 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
                     <td className="py-1.5 px-2 text-right">${t.size}</td>
                     <td className={`py-1.5 px-2 text-right font-bold ${t.pnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]"}`}>
                       {t.pnl >= 0 ? "+" : ""}${t.pnl.toFixed(2)}
+                    </td>
+                    <td className="py-1.5 px-2 text-right text-muted-foreground">
+                      {t.holdDuration ? `${t.holdDuration}s` : "—"}
                     </td>
                     <td className="py-1.5 px-2 text-muted-foreground uppercase">
                       {EXIT_LABELS[t.exitReason || ""] || "—"}
