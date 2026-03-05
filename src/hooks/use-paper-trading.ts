@@ -37,12 +37,14 @@ export interface PaperPortfolio {
     stopLoss: number;
     takeProfit: number;
   } | null;
+  lastExitTime: number;
   trades: PaperTrade[];
   equityCurve: { time: number; equity: number }[];
 }
 
 const INITIAL_BALANCE = 10000;
 const POSITION_PCT = 0.06;
+const MIN_TRADE_INTERVAL_MS = 2000; // Minimum 2s between entries per strategy
 const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal"];
 
 function calcPnl(side: "YES" | "NO", entry: number, exit: number, size: number): number {
@@ -231,6 +233,7 @@ function createEmptyPortfolio(s: StrategyName): PaperPortfolio {
     worstTrade: 0,
     profitFactor: 0,
     openPosition: null,
+    lastExitTime: 0,
     trades: [],
     equityCurve: [],
   };
@@ -368,6 +371,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
             p.trades = [trade, ...p.trades];
             p.balance = +(p.balance + pnl).toFixed(2);
             p.openPosition = null;
+            p.lastExitTime = now;
             p.equity = p.balance;
             updatePortfolioStats(p);
           }
@@ -379,18 +383,23 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
 
         // ── ENTRY ──
         if (!p.openPosition && signal.action && posSize > 10) {
-          const side: "YES" | "NO" = signal.action === "BUY" ? "YES" : "NO";
-          if (side === "NO" && !CAN_SHORT[id]) {
-            // Skip — this strategy is long-only
+          // Enforce minimum cooldown between trades
+          if (now - p.lastExitTime < MIN_TRADE_INTERVAL_MS) {
+            // Too soon after last exit, skip
           } else {
-            p.openPosition = {
-              side,
-              entryPrice: btcPrice,
-              entryTime: now,
-              size: posSize,
-              stopLoss: signal.sl,
-              takeProfit: signal.tp,
-            };
+            const side: "YES" | "NO" = signal.action === "BUY" ? "YES" : "NO";
+            if (side === "NO" && !CAN_SHORT[id]) {
+              // Skip — this strategy is long-only
+            } else {
+              p.openPosition = {
+                side,
+                entryPrice: btcPrice,
+                entryTime: now,
+                size: posSize,
+                stopLoss: signal.sl,
+                takeProfit: signal.tp,
+              };
+            }
           }
         }
 
@@ -434,6 +443,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
             p.trades = [trade, ...p.trades];
             p.balance = +(p.balance + pnl).toFixed(2);
             p.openPosition = null;
+            p.lastExitTime = now;
           }
         }
 
