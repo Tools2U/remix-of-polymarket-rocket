@@ -201,30 +201,47 @@ const Index = () => {
               ))}
             </div>
 
-            {/* Real Polymarket Markets */}
+            {/* Real Polymarket Crypto Markets */}
             {polymarkets.length > 0 && (
               <div className="rounded-lg border border-border bg-card p-4 card-glow">
                 <h2 className="text-sm font-semibold text-foreground font-[Space_Grotesk] flex items-center gap-2 mb-3">
-                  🔴 Live Polymarket BTC Markets
+                  🔴 Live Polymarket Crypto Markets
                   <span className="text-[10px] text-muted-foreground font-mono">
-                    ({polymarkets.length} active)
+                    ({polymarkets.length} active · real-time from Polymarket API)
                   </span>
                 </h2>
                 <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {polymarkets.map((m) => (
-                    <div key={m.id} className="rounded-lg border border-border bg-muted p-3 text-xs font-mono">
-                      <div className="text-foreground font-semibold mb-1 truncate">{m.question}</div>
-                      <div className="flex justify-between text-muted-foreground">
-                        <span>Vol: ${Number(m.volume || 0).toFixed(0)}</span>
-                        <span>Liq: ${Number(m.liquidity || 0).toFixed(0)}</span>
-                      </div>
-                      {m.endDate && (
-                        <div className="text-muted-foreground mt-1">
-                          Ends: {new Date(m.endDate).toLocaleDateString()}
+                  {polymarkets.map((m) => {
+                    let prices: number[] = [];
+                    try { prices = JSON.parse(m.outcomePrices || "[]"); } catch {}
+                    let outcomes: string[] = [];
+                    try { outcomes = JSON.parse(m.outcomes || "[]"); } catch {}
+                    return (
+                      <div key={m.id} className="rounded-lg border border-border bg-muted p-3 text-xs font-mono">
+                        <div className="text-foreground font-semibold mb-1 truncate">{m.question}</div>
+                        <div className="flex justify-between text-muted-foreground mt-1">
+                          <span>Vol: ${Number(m.volume || 0).toLocaleString()}</span>
+                          <span>Liq: ${Number(m.liquidity || 0).toLocaleString()}</span>
                         </div>
-                      )}
-                    </div>
-                  ))}
+                        {prices.length > 0 && outcomes.length > 0 && (
+                          <div className="flex gap-2 mt-1.5">
+                            {outcomes.map((o, i) => (
+                              <span key={o} className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                                prices[i] >= 0.5 ? "bg-[hsl(var(--profit)/0.15)] text-[hsl(var(--profit))]" : "bg-[hsl(var(--loss)/0.15)] text-[hsl(var(--loss))]"
+                              }`}>
+                                {o}: {(prices[i] * 100).toFixed(0)}%
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {m.endDate && (
+                          <div className="text-muted-foreground mt-1">
+                            Ends: {new Date(m.endDate).toLocaleDateString()}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
               </div>
             )}
@@ -232,8 +249,8 @@ const Index = () => {
             {polymarkets.length === 0 && (
               <div className="rounded-lg border border-border bg-card p-8 text-center text-muted-foreground font-mono text-sm">
                 <div className="text-3xl mb-3">📡</div>
-                <div>No active BTC markets found on Polymarket</div>
-                <div className="text-xs mt-1">Markets appear here automatically when available</div>
+                <div>No active crypto markets found on Polymarket right now</div>
+                <div className="text-xs mt-1">Only real crypto/BTC markets are shown — no filler data</div>
               </div>
             )}
           </TabsContent>
