@@ -5,17 +5,34 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
 };
 
+// Strict crypto keywords — no partial matches like "eth" in "whether"
+const CRYPTO_KEYWORDS = [
+  'bitcoin', 'btc', 'ethereum', 'crypto', 'cryptocurrency',
+  'solana', 'sol ', 'cardano', 'dogecoin', 'doge',
+  'ripple', 'xrp', 'binance', 'coinbase', 'defi',
+  'blockchain', 'altcoin', 'stablecoin', 'usdt', 'usdc',
+  'satoshi', 'halving', 'mining', 'hash rate',
+];
+
+function isCryptoMarket(m: any): boolean {
+  const q = (m.question || '').toLowerCase();
+  const desc = (m.description || '').toLowerCase();
+  const tags = (m.tags || []).map((t: any) => (typeof t === 'string' ? t : t?.label || '').toLowerCase());
+  const combined = q + ' ' + desc + ' ' + tags.join(' ');
+
+  return CRYPTO_KEYWORDS.some(kw => combined.includes(kw));
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response(null, { headers: corsHeaders });
   }
 
   try {
-    // Fetch broader set of markets from Polymarket Gamma API
-    // Try multiple search strategies to find crypto/BTC markets
+    // Fetch markets from Polymarket Gamma API — try crypto tag first, then general
     const searches = [
-      'https://gamma-api.polymarket.com/markets?closed=false&limit=50&order=volume&ascending=false&tag=crypto',
-      'https://gamma-api.polymarket.com/markets?closed=false&limit=50&order=volume&ascending=false',
+      'https://gamma-api.polymarket.com/markets?closed=false&limit=100&order=volume&ascending=false&tag=crypto',
+      'https://gamma-api.polymarket.com/markets?closed=false&limit=100&order=volume&ascending=false',
     ];
 
     let allMarkets: any[] = [];
@@ -42,24 +59,10 @@ serve(async (req) => {
       return true;
     });
 
-    // Filter for Bitcoin/crypto related markets
-    const btcMarkets = unique.filter((m: any) => {
-      const q = (m.question || '').toLowerCase();
-      const desc = (m.description || '').toLowerCase();
-      const combined = q + ' ' + desc;
-      return (
-        combined.includes('bitcoin') ||
-        combined.includes('btc') ||
-        combined.includes('crypto') ||
-        combined.includes('ethereum') ||
-        combined.includes('eth')
-      );
-    });
+    // STRICT crypto filter — no fallback to random markets
+    const cryptoMarkets = unique.filter(isCryptoMarket);
 
-    // If no crypto markets found, return top markets by volume for visibility
-    const finalMarkets = btcMarkets.length > 0 ? btcMarkets : unique.slice(0, 10);
-
-    const markets = finalMarkets.map((m: any) => ({
+    const markets = cryptoMarkets.map((m: any) => ({
       id: m.id,
       question: m.question,
       slug: m.slug,
