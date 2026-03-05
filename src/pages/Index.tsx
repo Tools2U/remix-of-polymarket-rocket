@@ -98,7 +98,7 @@ const Index = () => {
     <div className="min-h-screen flex flex-col bg-background relative">
       <div className="fixed inset-0 scanline z-50 pointer-events-none" />
 
-      <TopBar marketData={marketData} totalPnl={totalPnl} totalEquity={totalEquity} totalTrades={allTrades.length} />
+      <TopBar marketData={marketData} totalPnl={totalPnl} totalEquity={totalEquity} totalTrades={allTrades.length} dataStatus={dataStatus} />
 
       <main className="flex-1 p-4 space-y-4 relative z-10">
         {/* API Status Banner */}
@@ -184,7 +184,7 @@ const Index = () => {
                 { label: "Total P&L", value: `${totalPnl >= 0 ? "+" : ""}$${totalPnl.toFixed(2)}`, emoji: "💰" },
                 { label: "Total Equity", value: `$${totalEquity.toLocaleString()}`, emoji: "🏦" },
                 { label: "Profit Factor", value: `${overallPF}x`, emoji: "📐" },
-                { label: "Best Trade", value: allTrades.length > 0 ? `$${Math.max(...allTrades.map(t => t.pnl)).toFixed(2)}` : "$0.00", emoji: "🏆" },
+                { label: "Best Trade", value: allTrades.length > 0 ? `+$${Math.max(...allTrades.map(t => t.pnl)).toFixed(2)}` : "$0.00", emoji: "🏆" },
               ].map(stat => (
                 <motion.div
                   key={stat.label}

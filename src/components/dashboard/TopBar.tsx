@@ -6,9 +6,17 @@ interface TopBarProps {
   totalPnl: number;
   totalEquity: number;
   totalTrades: number;
+  dataStatus?: "loading" | "live" | "error";
 }
 
-const TopBar = ({ marketData, totalPnl, totalEquity, totalTrades }: TopBarProps) => {
+function formatVolume(v: number): string {
+  if (v >= 1e9) return `${(v / 1e9).toFixed(1)}B`;
+  if (v >= 1e6) return `${(v / 1e6).toFixed(1)}M`;
+  if (v >= 1e3) return `${(v / 1e3).toFixed(0)}K`;
+  return v.toFixed(0);
+}
+
+const TopBar = ({ marketData, totalPnl, totalEquity, totalTrades, dataStatus = "loading" }: TopBarProps) => {
   const pnlColor = totalPnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]";
   const deltaColor = marketData.btcDelta >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]";
 
@@ -37,12 +45,21 @@ const TopBar = ({ marketData, totalPnl, totalEquity, totalTrades }: TopBarProps)
           <div className="flex items-center gap-2">
             <span className="text-muted-foreground">BTC</span>
             <span className="text-foreground font-bold text-base">
-              ${marketData.btcPrice.toLocaleString()}
+              {marketData.btcPrice > 0 ? `$${marketData.btcPrice.toLocaleString()}` : "—"}
             </span>
-            <span className={deltaColor}>
-              {marketData.btcDelta >= 0 ? "▲" : "▼"} ${Math.abs(marketData.btcDelta).toFixed(2)}
-            </span>
+            {marketData.btcPrice > 0 && (
+              <span className={deltaColor}>
+                {marketData.btcDelta >= 0 ? "▲" : "▼"} ${Math.abs(marketData.btcDelta).toFixed(2)}
+              </span>
+            )}
           </div>
+
+          {marketData.volume24h > 0 && (
+            <div className="flex items-center gap-2 hidden lg:flex">
+              <span className="text-muted-foreground">24h Vol</span>
+              <span className="text-foreground font-bold">${formatVolume(marketData.volume24h)}</span>
+            </div>
+          )}
 
           <div className="flex items-center gap-2 hidden md:flex">
             <span className="text-muted-foreground">Equity</span>
@@ -70,8 +87,14 @@ const TopBar = ({ marketData, totalPnl, totalEquity, totalTrades }: TopBarProps)
 
         {/* Status */}
         <div className="flex items-center gap-2">
-          <div className="w-2 h-2 rounded-full bg-[hsl(var(--profit))]" style={{ animation: "pulse-green 2s infinite" }} />
-          <span className="text-xs text-muted-foreground hidden sm:inline">LIVE</span>
+          <div className={`w-2 h-2 rounded-full ${
+            dataStatus === "live" ? "bg-[hsl(var(--profit))]" :
+            dataStatus === "error" ? "bg-[hsl(var(--loss))]" :
+            "bg-[hsl(var(--warning))]"
+          }`} style={dataStatus === "live" ? { animation: "pulse-green 2s infinite" } : undefined} />
+          <span className="text-xs text-muted-foreground hidden sm:inline">
+            {dataStatus === "live" ? "LIVE" : dataStatus === "error" ? "ERROR" : "CONNECTING"}
+          </span>
         </div>
       </div>
     </header>
