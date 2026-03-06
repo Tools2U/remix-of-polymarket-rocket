@@ -5,22 +5,36 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
 };
 
-// Strict crypto keywords — no partial matches like "eth" in "whether"
-const CRYPTO_KEYWORDS = [
-  'bitcoin', 'btc', 'ethereum', 'crypto', 'cryptocurrency',
-  'solana', 'sol ', 'cardano', 'dogecoin', 'doge',
+// Strict crypto keywords — checked against QUESTION ONLY (descriptions can contain generic crypto text from the API)
+const CRYPTO_QUESTION_KEYWORDS = [
+  'bitcoin', 'btc', 'ethereum', 'eth ', ' eth?', 'crypto', 'cryptocurrency',
+  'solana', ' sol ', 'cardano', ' ada ', 'dogecoin', 'doge',
   'ripple', 'xrp', 'binance', 'coinbase', 'defi',
   'blockchain', 'altcoin', 'stablecoin', 'usdt', 'usdc',
-  'satoshi', 'halving', 'mining', 'hash rate',
+  'satoshi', 'halving', 'hash rate',
+  'litecoin', 'polkadot', 'chainlink',
+  'uniswap', 'aave', ' matic', 'arbitrum',
+  'token', 'mining reward',
+];
+
+// Slug patterns that reliably indicate crypto markets
+const CRYPTO_SLUG_PATTERNS = [
+  'btc-', 'eth-', 'sol-', 'xrp-', 'doge-', 'ada-',
+  'bitcoin', 'ethereum', 'crypto', 'defi', 'blockchain',
+  'solana', 'chainlink', 'uniswap',
 ];
 
 function isCryptoMarket(m: any): boolean {
-  const q = (m.question || '').toLowerCase();
-  const desc = (m.description || '').toLowerCase();
-  const tags = (m.tags || []).map((t: any) => (typeof t === 'string' ? t : t?.label || '').toLowerCase());
-  const combined = q + ' ' + desc + ' ' + tags.join(' ');
+  const q = (' ' + (m.question || '').toLowerCase() + ' ');
+  const slug = (m.slug || '').toLowerCase();
 
-  return CRYPTO_KEYWORDS.some(kw => combined.includes(kw));
+  // Check question text for crypto keywords
+  if (CRYPTO_QUESTION_KEYWORDS.some(kw => q.includes(kw))) return true;
+
+  // Check slug for crypto patterns
+  if (CRYPTO_SLUG_PATTERNS.some(pat => slug.includes(pat))) return true;
+
+  return false;
 }
 
 serve(async (req) => {
@@ -29,38 +43,24 @@ serve(async (req) => {
   }
 
   try {
-    // Fetch markets from Polymarket Gamma API — try crypto tag first, then general
-    const searches = [
-      'https://gamma-api.polymarket.com/markets?closed=false&limit=100&order=volume&ascending=false&tag=crypto',
-      'https://gamma-api.polymarket.com/markets?closed=false&limit=100&order=volume&ascending=false',
-    ];
-
+    // Only fetch from general endpoint — crypto-tagged endpoint pollutes results
+    const url = 'https://gamma-api.polymarket.com/markets?closed=false&limit=200&order=volume&ascending=false';
+    
     let allMarkets: any[] = [];
-
-    for (const url of searches) {
-      try {
-        const res = await fetch(url);
-        if (res.ok) {
-          const data = await res.json();
-          if (Array.isArray(data)) {
-            allMarkets = [...allMarkets, ...data];
-          }
+    try {
+      const res = await fetch(url);
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data)) {
+          allMarkets = data;
         }
-      } catch (_) {
-        // Try next search
       }
-    }
+    } catch (_) {}
 
-    // Deduplicate by id
-    const seen = new Set<string>();
-    const unique = allMarkets.filter(m => {
-      if (seen.has(m.id)) return false;
-      seen.add(m.id);
-      return true;
-    });
+    // STRICT crypto filter — question + slug only
+    const cryptoMarkets = allMarkets.filter(isCryptoMarket);
 
-    // STRICT crypto filter — no fallback to random markets
-    const cryptoMarkets = unique.filter(isCryptoMarket);
+    console.log(`Polymarket: ${allMarkets.length} total → ${cryptoMarkets.length} crypto after strict filter`);
 
     const markets = cryptoMarkets.map((m: any) => ({
       id: m.id,
