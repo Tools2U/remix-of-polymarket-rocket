@@ -6,6 +6,8 @@ import TopBar from "@/components/dashboard/TopBar";
 import StrategyCard from "@/components/dashboard/StrategyCard";
 import BacktestTab from "@/components/dashboard/BacktestTab";
 import PaperTradingTab from "@/components/dashboard/PaperTradingTab";
+import Leaderboard from "@/components/dashboard/Leaderboard";
+import RiskAnalytics from "@/components/dashboard/RiskAnalytics";
 import PnlChart from "@/components/dashboard/PnlChart";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { motion } from "framer-motion";
@@ -100,7 +102,7 @@ const Index = () => {
 
       <TopBar marketData={marketData} totalPnl={totalPnl} totalEquity={totalEquity} totalTrades={allTrades.length} dataStatus={dataStatus} />
 
-      <main className="flex-1 p-4 space-y-4 relative z-10">
+      <main className="flex-1 p-3 md:p-4 space-y-4 relative z-10">
         {/* API Status Banner */}
         {apiStatus === "awaiting_keys" && (
           <motion.div
@@ -136,6 +138,9 @@ const Index = () => {
             <TabsTrigger value="backtest" className="font-mono text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
               🧪 Backtest Lab
             </TabsTrigger>
+            <TabsTrigger value="risk" className="font-mono text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
+              📊 Risk Analytics
+            </TabsTrigger>
             <TabsTrigger value="dashboard" className="font-mono text-xs data-[state=active]:bg-primary data-[state=active]:text-primary-foreground">
               🚀 Live Dashboard
             </TabsTrigger>
@@ -154,6 +159,11 @@ const Index = () => {
 
           <TabsContent value="backtest">
             <BacktestTab />
+          </TabsContent>
+
+          <TabsContent value="risk" className="space-y-4">
+            <Leaderboard portfolios={portfolios} />
+            <RiskAnalytics portfolios={portfolios} allTrades={allTrades} totalEquity={totalEquity} />
           </TabsContent>
 
           <TabsContent value="dashboard" className="space-y-4">
@@ -249,7 +259,7 @@ const Index = () => {
             {polymarkets.length === 0 && (
               <div className="rounded-lg border border-border bg-card p-8 text-center text-muted-foreground font-mono text-sm">
                 <div className="text-3xl mb-3">📡</div>
-                <div>No active crypto markets found on Polymarket right now</div>
+                <div>Loading live crypto markets from Polymarket...</div>
                 <div className="text-xs mt-1">Only real crypto/BTC markets are shown — no filler data</div>
               </div>
             )}
