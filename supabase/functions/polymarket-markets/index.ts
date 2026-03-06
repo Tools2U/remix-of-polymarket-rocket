@@ -5,22 +5,38 @@ const corsHeaders = {
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-supabase-client-platform, x-supabase-client-platform-version, x-supabase-client-runtime, x-supabase-client-runtime-version',
 };
 
-// Strict crypto keywords — no partial matches like "eth" in "whether"
+// Strict crypto keywords for question/description matching
 const CRYPTO_KEYWORDS = [
   'bitcoin', 'btc', 'ethereum', 'crypto', 'cryptocurrency',
-  'solana', 'sol ', 'cardano', 'dogecoin', 'doge',
+  'solana', 'cardano', 'dogecoin', 'doge',
   'ripple', 'xrp', 'binance', 'coinbase', 'defi',
   'blockchain', 'altcoin', 'stablecoin', 'usdt', 'usdc',
   'satoshi', 'halving', 'mining', 'hash rate',
+  'litecoin', 'polkadot', 'avalanche', 'chainlink',
+  'uniswap', 'aave', 'polygon', 'matic', 'arbitrum',
+  'optimism', 'layer 2', 'nft',
+];
+
+// Slug patterns that indicate crypto markets
+const CRYPTO_SLUG_PATTERNS = [
+  'btc-', 'eth-', 'sol-', 'xrp-', 'doge-', 'ada-',
+  'bitcoin', 'ethereum', 'crypto', 'defi', 'blockchain',
 ];
 
 function isCryptoMarket(m: any): boolean {
   const q = (m.question || '').toLowerCase();
   const desc = (m.description || '').toLowerCase();
+  const slug = (m.slug || '').toLowerCase();
   const tags = (m.tags || []).map((t: any) => (typeof t === 'string' ? t : t?.label || '').toLowerCase());
   const combined = q + ' ' + desc + ' ' + tags.join(' ');
 
-  return CRYPTO_KEYWORDS.some(kw => combined.includes(kw));
+  // Check question/description/tags for crypto keywords
+  if (CRYPTO_KEYWORDS.some(kw => combined.includes(kw))) return true;
+
+  // Check slug for crypto patterns
+  if (CRYPTO_SLUG_PATTERNS.some(pat => slug.includes(pat))) return true;
+
+  return false;
 }
 
 serve(async (req) => {
@@ -29,7 +45,7 @@ serve(async (req) => {
   }
 
   try {
-    // Fetch markets from Polymarket Gamma API — try crypto tag first, then general
+    // Fetch from both crypto-tagged and general endpoints
     const searches = [
       'https://gamma-api.polymarket.com/markets?closed=false&limit=100&order=volume&ascending=false&tag=crypto',
       'https://gamma-api.polymarket.com/markets?closed=false&limit=100&order=volume&ascending=false',
@@ -61,6 +77,8 @@ serve(async (req) => {
 
     // STRICT crypto filter — no fallback to random markets
     const cryptoMarkets = unique.filter(isCryptoMarket);
+
+    console.log(`Polymarket: ${unique.length} unique markets → ${cryptoMarkets.length} crypto markets after filter`);
 
     const markets = cryptoMarkets.map((m: any) => ({
       id: m.id,
