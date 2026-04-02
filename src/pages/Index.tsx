@@ -267,7 +267,7 @@ const Index = () => {
         </Tabs>
 
         <div className="text-center text-xs text-muted-foreground font-mono py-2">
-          PolyRocket-5M © 2026 — 5 strategies · $50K virtual capital · Real data · Your funds, your responsibility 🚀
+          PolyRocket-5M © 2026 — 7 strategies · $70K virtual capital · Real data · Your funds, your responsibility 🚀
         </div>
       </main>
     </div>
