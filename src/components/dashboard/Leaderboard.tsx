@@ -13,9 +13,11 @@ const STRATEGY_META: Record<StrategyName, { name: string; emoji: string }> = {
   momentum_moon: { name: "Binance Momentum Moon", emoji: "🌙" },
   maker_chad: { name: "Maker Rebate Chad", emoji: "🏦" },
   rsi_reversal: { name: "RSI Mean Reverter", emoji: "🔄" },
+  vwap_reclaim: { name: "VWAP Reclaim Alpha", emoji: "📊" },
+  ema_crossover: { name: "EMA Trend Surfer", emoji: "🏄" },
 };
 
-const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal"];
+const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover"];
 
 type SortKey = "pnl" | "winRate" | "profitFactor" | "trades" | "drawdown";
 
