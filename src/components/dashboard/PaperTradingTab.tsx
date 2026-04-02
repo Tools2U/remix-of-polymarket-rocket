@@ -21,6 +21,8 @@ const STRATEGY_META: Record<StrategyName, { name: string; emoji: string }> = {
   momentum_moon: { name: "Binance Momentum Moon", emoji: "🌙" },
   maker_chad: { name: "Maker Rebate Chad", emoji: "🏦" },
   rsi_reversal: { name: "RSI Mean Reverter", emoji: "🔄" },
+  vwap_reclaim: { name: "VWAP Reclaim Alpha", emoji: "📊" },
+  ema_crossover: { name: "EMA Trend Surfer", emoji: "🏄" },
 };
 
 const COLORS: Record<StrategyName, string> = {
@@ -29,6 +31,8 @@ const COLORS: Record<StrategyName, string> = {
   momentum_moon: "hsl(var(--warning))",
   maker_chad: "hsl(280, 70%, 60%)",
   rsi_reversal: "hsl(340, 75%, 60%)",
+  vwap_reclaim: "hsl(160, 70%, 50%)",
+  ema_crossover: "hsl(45, 90%, 55%)",
 };
 
 const EXIT_LABELS: Record<string, string> = {

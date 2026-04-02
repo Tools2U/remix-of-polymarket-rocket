@@ -44,7 +44,7 @@ class ErrorBoundary extends Component<{ children: ReactNode; fallback?: ReactNod
   }
 }
 
-const ALL_STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal"];
+const ALL_STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover"];
 
 const Index = () => {
   const { marketData, strategies, toggleStrategy, polymarkets, dataStatus, apiStatus } = useTradingData();
@@ -168,7 +168,7 @@ const Index = () => {
 
           <TabsContent value="dashboard" className="space-y-4">
             {/* Strategy cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3">
               {enrichedStrategies.map((s) => (
                 <StrategyCard key={s.id} strategy={s} onToggle={handleToggleStrategy} />
               ))}
@@ -267,7 +267,7 @@ const Index = () => {
         </Tabs>
 
         <div className="text-center text-xs text-muted-foreground font-mono py-2">
-          PolyRocket-5M © 2026 — 5 strategies · $50K virtual capital · Real data · Your funds, your responsibility 🚀
+          PolyRocket-5M © 2026 — 7 strategies · $70K virtual capital · Real data · Your funds, your responsibility 🚀
         </div>
       </main>
     </div>

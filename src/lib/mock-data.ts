@@ -13,7 +13,7 @@ export interface Trade {
   market: string;
 }
 
-export type StrategyName = "arb_god" | "latency_sniper" | "momentum_moon" | "maker_chad" | "rsi_reversal";
+export type StrategyName = "arb_god" | "latency_sniper" | "momentum_moon" | "maker_chad" | "rsi_reversal" | "vwap_reclaim" | "ema_crossover";
 
 export interface Strategy {
   id: StrategyName;
@@ -39,7 +39,7 @@ export const STRATEGIES: Strategy[] = [
     id: "arb_god",
     name: "Sum<1 Arb God",
     emoji: "⚡",
-    description: "Bidirectional mean-reversion on 5-tick SMA deviation. Buys dips, sells rips.",
+    description: "Mean-reversion on SMA deviation with 1:2.5 R:R. Filters noise with volatility gate.",
     winRate: 0,
     totalPnl: 0,
     tradesCount: 0,
@@ -49,7 +49,7 @@ export const STRATEGIES: Strategy[] = [
     id: "latency_sniper",
     name: "Chainlink Latency Sniper",
     emoji: "🎯",
-    description: "Long-only momentum burst on volume spikes with tight SL/TP.",
+    description: "Momentum burst with volume & acceleration confirmation. 1:2 R:R, tight exits.",
     winRate: 0,
     totalPnl: 0,
     tradesCount: 0,
@@ -59,7 +59,7 @@ export const STRATEGIES: Strategy[] = [
     id: "momentum_moon",
     name: "Binance Momentum Moon",
     emoji: "🌙",
-    description: "Bidirectional breakout: buys new highs, sells new lows with range-based stops.",
+    description: "Channel breakout with range expansion filter. Rides trend with 1:2 R:R.",
     winRate: 0,
     totalPnl: 0,
     tradesCount: 0,
@@ -69,7 +69,7 @@ export const STRATEGIES: Strategy[] = [
     id: "maker_chad",
     name: "Maker Rebate Chad",
     emoji: "🏦",
-    description: "Bollinger Band mean-reversion. Fades Z-score extremes with dynamic targets.",
+    description: "Bollinger reversion at Z>2.0 extremes. Targets mid-band with tight risk.",
     winRate: 0,
     totalPnl: 0,
     tradesCount: 0,
@@ -79,7 +79,27 @@ export const STRATEGIES: Strategy[] = [
     id: "rsi_reversal",
     name: "RSI Mean Reverter",
     emoji: "🔄",
-    description: "Fades RSI extremes (<25/>75) with ATR-based dynamic SL/TP levels.",
+    description: "RSI extremes (<20/>80) with ATR stops. High selectivity, 1:2 R:R.",
+    winRate: 0,
+    totalPnl: 0,
+    tradesCount: 0,
+    status: "active",
+  },
+  {
+    id: "vwap_reclaim",
+    name: "VWAP Reclaim Alpha",
+    emoji: "📊",
+    description: "Buys reclaims of volume-weighted average after extended dips. Trend-aligned entries only.",
+    winRate: 0,
+    totalPnl: 0,
+    tradesCount: 0,
+    status: "active",
+  },
+  {
+    id: "ema_crossover",
+    name: "EMA Trend Surfer",
+    emoji: "🏄",
+    description: "EMA 8/21 crossover with momentum confirmation. Rides macro trends with trailing logic.",
     winRate: 0,
     totalPnl: 0,
     tradesCount: 0,
