@@ -277,7 +277,7 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
             {/* Equity Curve */}
             <div className="rounded-lg border border-border bg-card p-4">
               <h3 className="text-sm font-semibold text-foreground font-[Space_Grotesk] mb-3 flex items-center gap-2">
-                📈 Equity Curves {selectedStrategy ? `— ${selected?.emoji} ${selected?.name}` : "— All 5 Strategies"}
+                📈 Equity Curves {selectedStrategy ? `— ${selected?.emoji} ${selected?.name}` : "— All 7 Strategies"}
               </h3>
               <div className="h-[360px]">
                 <ResponsiveContainer width="100%" height="100%">
