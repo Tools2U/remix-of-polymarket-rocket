@@ -42,7 +42,7 @@ const EXIT_LABELS: Record<string, string> = {
   signal: "Signal",
 };
 
-const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal"];
+const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover"];
 
 const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ portfolios, allTrades, totalPnl, totalEquity, btcPrice, activeStrategies }, ref) => {
   // Merge equity curves with forward-fill to avoid gaps
@@ -80,7 +80,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
   const maxDD = Math.max(...STRATEGIES.map(id => portfolios[id].maxDrawdown), 0);
   const bestTrade = totalTrades > 0 ? Math.max(...STRATEGIES.map(id => portfolios[id].bestTrade)) : 0;
   const worstTrade = totalTrades > 0 ? Math.min(...STRATEGIES.map(id => portfolios[id].worstTrade)) : 0;
-  const activeCount = activeStrategies ? activeStrategies.size : 5;
+  const activeCount = activeStrategies ? activeStrategies.size : 7;
 
   // Aggregate profit factor
   const allPaperTrades = STRATEGIES.flatMap(id => portfolios[id].trades);
@@ -100,7 +100,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
           { label: "Win Rate", value: `${overallWinRate}%`, color: "text-foreground" },
           { label: "Max Drawdown", value: maxDD > 0 ? `-$${maxDD.toFixed(2)}` : "$0.00", color: "text-[hsl(var(--loss))]" },
           { label: "Profit Factor", value: `${overallPF}x`, color: "text-foreground" },
-          { label: "Active", value: `${activeCount}/5`, color: "text-foreground" },
+          { label: "Active", value: `${activeCount}/7`, color: "text-foreground" },
         ].map(stat => (
           <motion.div
             key={stat.label}
@@ -114,7 +114,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
       </div>
 
       {/* Portfolio cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
         {STRATEGIES.map((id, i) => {
           const p = portfolios[id];
           const meta = STRATEGY_META[id];
@@ -301,7 +301,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
       )}
 
       <div className="text-center text-[10px] text-muted-foreground font-mono py-1">
-        ⚠️ Paper trading only — no real orders placed · 5 strategies × $10,000 virtual each · Data persisted to database
+        ⚠️ Paper trading only — no real orders placed · 7 strategies × $10,000 virtual each · Data persisted to database
       </div>
     </div>
   );
