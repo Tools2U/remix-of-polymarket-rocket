@@ -423,7 +423,7 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
         <div className="text-center py-16 text-muted-foreground font-mono text-sm">
           <div className="text-4xl mb-4 animate-pulse">⏳</div>
           <div>Running {selectedDays}D backtest on real BTC candles...</div>
-          <div className="text-xs mt-1">Fetching hourly candle data · 5 strategies</div>
+          <div className="text-xs mt-1">Fetching hourly candle data · 7 strategies</div>
         </div>
       )}
     </div>

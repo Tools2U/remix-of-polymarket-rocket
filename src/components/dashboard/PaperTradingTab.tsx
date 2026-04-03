@@ -301,7 +301,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
       )}
 
       <div className="text-center text-[10px] text-muted-foreground font-mono py-1">
-        ⚠️ Paper trading only — no real orders placed · 5 strategies × $10,000 virtual each · Data persisted to database
+        ⚠️ Paper trading only — no real orders placed · 7 strategies × $10,000 virtual each · Data persisted to database
       </div>
     </div>
   );

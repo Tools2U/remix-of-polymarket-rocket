@@ -36,7 +36,7 @@ const TopBar = ({ marketData, totalPnl, totalEquity, totalTrades, dataStatus = "
             PolyRocket-7M
           </h1>
           <span className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded font-mono hidden sm:inline">
-            v5.0 · 5 STG
+            v7.0 · 7 STG
           </span>
         </div>
 
