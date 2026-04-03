@@ -208,7 +208,7 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
               <span>📅 {new Date(results.startDate).toLocaleDateString()} → {new Date(results.endDate).toLocaleDateString()}</span>
               <span>🕐 1-hour intervals</span>
               <span>₿ BTC/USD</span>
-              <span>🤖 5 strategies</span>
+              <span>🤖 7 strategies</span>
             </div>
 
             {/* Strategy cards */}
