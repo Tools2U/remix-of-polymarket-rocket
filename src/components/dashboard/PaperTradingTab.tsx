@@ -100,7 +100,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
           { label: "Win Rate", value: `${overallWinRate}%`, color: "text-foreground" },
           { label: "Max Drawdown", value: maxDD > 0 ? `-$${maxDD.toFixed(2)}` : "$0.00", color: "text-[hsl(var(--loss))]" },
           { label: "Profit Factor", value: `${overallPF}x`, color: "text-foreground" },
-          { label: "Active", value: `${activeCount}/5`, color: "text-foreground" },
+          { label: "Active", value: `${activeCount}/7`, color: "text-foreground" },
         ].map(stat => (
           <motion.div
             key={stat.label}
