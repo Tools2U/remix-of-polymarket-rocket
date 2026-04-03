@@ -1,4 +1,4 @@
-// Type definitions and strategy metadata for PolyRocket-5M 🚀
+// Type definitions and strategy metadata for PolyRocket-7M 🚀
 // No fake data — everything is real
 
 export interface Trade {
