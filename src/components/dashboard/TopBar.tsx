@@ -33,7 +33,7 @@ const TopBar = ({ marketData, totalPnl, totalEquity, totalTrades, dataStatus = "
             🚀
           </motion.span>
           <h1 className="text-lg md:text-xl font-bold terminal-glow text-primary font-[Space_Grotesk]">
-            PolyRocket-5M
+            PolyRocket-7M
           </h1>
           <span className="text-xs text-muted-foreground bg-muted px-2 py-0.5 rounded font-mono hidden sm:inline">
             v5.0 · 5 STG
