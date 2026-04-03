@@ -58,6 +58,8 @@ const COLORS = [
   "hsl(var(--warning))",
   "hsl(280, 70%, 60%)",
   "hsl(340, 75%, 60%)",
+  "hsl(160, 70%, 50%)",
+  "hsl(45, 90%, 55%)",
 ];
 
 const EXIT_LABELS: Record<string, string> = {
