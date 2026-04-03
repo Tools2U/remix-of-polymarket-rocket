@@ -80,7 +80,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
   const maxDD = Math.max(...STRATEGIES.map(id => portfolios[id].maxDrawdown), 0);
   const bestTrade = totalTrades > 0 ? Math.max(...STRATEGIES.map(id => portfolios[id].bestTrade)) : 0;
   const worstTrade = totalTrades > 0 ? Math.min(...STRATEGIES.map(id => portfolios[id].worstTrade)) : 0;
-  const activeCount = activeStrategies ? activeStrategies.size : 5;
+  const activeCount = activeStrategies ? activeStrategies.size : 7;
 
   // Aggregate profit factor
   const allPaperTrades = STRATEGIES.flatMap(id => portfolios[id].trades);
