@@ -135,9 +135,10 @@ function runArbGod(candles: Candle[]): TradeResult[] {
   const lookback = 8;
   const size = POSITION_SIZE.arb_god;
   let pos: { entry: number; time: number; side: "YES" | "NO"; sl: number; tp: number; age: number } | null = null;
+  const closes = candles.map(c => c.close); // Pre-compute once
 
   for (let i = lookback; i < candles.length; i++) {
-    const avg = sma(candles.map(c => c.close), lookback, i);
+    const avg = sma(closes, lookback, i);
     const current = candles[i].close;
     const deviation = (current - avg) / avg;
 
@@ -354,9 +355,10 @@ function runVwapReclaim(candles: Candle[]): TradeResult[] {
   const vwapPeriod = 20;
   const size = POSITION_SIZE.vwap_reclaim;
   let pos: { entry: number; time: number; side: "YES" | "NO"; sl: number; tp: number; age: number } | null = null;
+  const closes = candles.map(c => c.close); // Pre-compute once
 
   for (let i = vwapPeriod + 1; i < candles.length; i++) {
-    const vwap = sma(candles.map(c => c.close), vwapPeriod, i);
+    const vwap = sma(closes, vwapPeriod, i);
     const prevClose = candles[i - 1].close;
     const current = candles[i].close;
     const atr = atrCandles(candles, i, 10);
