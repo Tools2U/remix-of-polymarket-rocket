@@ -224,6 +224,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
 
             p.balance = balance;
             p.equity = balance;
+            p.peakEquity = peak;
             p.maxDrawdown = +maxDD.toFixed(2);
             updatePortfolioStats(p);
             next[s] = p;
