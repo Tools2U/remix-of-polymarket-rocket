@@ -1,4 +1,4 @@
-import { forwardRef } from "react";
+import { forwardRef, useMemo } from "react";
 import { type PaperPortfolio, type PaperTrade } from "@/hooks/use-paper-trading";
 import { type StrategyName } from "@/lib/mock-data";
 import { motion } from "framer-motion";
@@ -45,8 +45,8 @@ const EXIT_LABELS: Record<string, string> = {
 const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover"];
 
 const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ portfolios, allTrades, totalPnl, totalEquity, btcPrice, activeStrategies }, ref) => {
-  // Merge equity curves with forward-fill to avoid gaps
-  const mergedCurve = () => {
+  // Merge equity curves with forward-fill — memoized to avoid recalculating every render
+  const curveData = useMemo(() => {
     const allTimes = new Set<number>();
     for (const id of STRATEGIES) {
       for (const pt of portfolios[id].equityCurve) {
@@ -59,17 +59,25 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
     return sortedTimes.map(time => {
       const point: Record<string, number> = { time };
       for (const id of STRATEGIES) {
-        const match = portfolios[id].equityCurve.find(pt => pt.time === time);
-        if (match) {
-          lastKnown[id] = match.equity;
-          point[id] = match.equity;
-        } else if (lastKnown[id] !== undefined) {
+        const curve = portfolios[id].equityCurve;
+        // Binary-ish: find exact match (curves are sorted, use reverse scan for recent data)
+        let found = false;
+        for (let j = curve.length - 1; j >= 0; j--) {
+          if (curve[j].time === time) {
+            lastKnown[id] = curve[j].equity;
+            point[id] = curve[j].equity;
+            found = true;
+            break;
+          }
+          if (curve[j].time < time) break;
+        }
+        if (!found && lastKnown[id] !== undefined) {
           point[id] = lastKnown[id];
         }
       }
       return point;
     });
-  };
+  }, [portfolios]);
 
   const hasData = STRATEGIES.some(s => portfolios[s].equityCurve.length > 2);
 
@@ -193,7 +201,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
           </h3>
           <div className="h-[340px]">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={mergedCurve()}>
+              <LineChart data={curveData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                 <XAxis
                   dataKey="time"

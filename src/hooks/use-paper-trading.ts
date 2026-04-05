@@ -44,6 +44,7 @@ export interface PaperPortfolio {
   lastExitTime: number;
   trades: PaperTrade[];
   equityCurve: { time: number; equity: number }[];
+  peakEquity: number; // Track peak incrementally for drawdown
 }
 
 const INITIAL_BALANCE = 10000;
@@ -140,6 +141,7 @@ function createEmptyPortfolio(s: StrategyName): PaperPortfolio {
     lastExitTime: 0,
     trades: [],
     equityCurve: [],
+    peakEquity: INITIAL_BALANCE,
   };
 }
 
@@ -222,6 +224,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
 
             p.balance = balance;
             p.equity = balance;
+            p.peakEquity = peak;
             p.maxDrawdown = +maxDD.toFixed(2);
             updatePortfolioStats(p);
             next[s] = p;
@@ -354,8 +357,9 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
           p.equity = p.balance;
         }
 
-        const peak = Math.max(INITIAL_BALANCE, ...p.equityCurve.map(e => e.equity), p.equity);
-        const currentDD = peak - p.equity;
+        // Track peak incrementally (O(1) instead of O(n))
+        if (p.equity > p.peakEquity) p.peakEquity = p.equity;
+        const currentDD = p.peakEquity - p.equity;
         if (currentDD > p.maxDrawdown) p.maxDrawdown = +currentDD.toFixed(2);
 
         updatePortfolioStats(p);

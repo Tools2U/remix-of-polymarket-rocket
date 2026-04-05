@@ -6,6 +6,7 @@ export type SignalResult = { action: "BUY" | "SELL" | null; sl: number; tp: numb
 
 // ── Helpers ──
 function sma(prices: number[], period: number): number {
+  if (prices.length < period) return prices[prices.length - 1] || 0;
   const slice = prices.slice(-period);
   return slice.reduce((s, p) => s + p, 0) / slice.length;
 }
@@ -20,6 +21,7 @@ function ema(prices: number[], period: number): number {
 }
 
 function atr(prices: number[], period: number): number {
+  if (prices.length < period + 1) return 0;
   const slice = prices.slice(-(period + 1));
   let sum = 0;
   for (let i = 1; i < slice.length; i++) {
@@ -29,6 +31,7 @@ function atr(prices: number[], period: number): number {
 }
 
 function rsi(prices: number[], period: number): number {
+  if (prices.length < period + 1) return 50; // Neutral if insufficient data
   const slice = prices.slice(-(period + 1));
   let avgGain = 0, avgLoss = 0;
   for (let i = 1; i < slice.length; i++) {
