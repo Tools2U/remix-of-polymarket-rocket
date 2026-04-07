@@ -73,18 +73,16 @@ export function arbGodSignal(prices: number[]): SignalResult {
 export function latencySniperSignal(prices: number[]): SignalResult {
   if (prices.length < 12) return { action: null, sl: 0, tp: 0 };
   const current = prices[prices.length - 1];
-  const p1 = prices[prices.length - 1];
   const p2 = prices[prices.length - 2];
   const p3 = prices[prices.length - 3];
   const p4 = prices[prices.length - 4];
-  const p5 = prices[prices.length - 5];
 
   // 4-bar momentum
-  const momentum = p1 > p2 && p2 > p3 && p3 > p4;
+  const momentum = current > p2 && p2 > p3 && p3 > p4;
   // Acceleration: last move > previous move
-  const accel = (p1 - p2) > (p2 - p3);
+  const accel = (current - p2) > (p2 - p3);
   // Move significance
-  const recentMove = (p1 - p4) / p4;
+  const recentMove = (current - p4) / p4;
   const avgMove = atr(prices, 10) / current;
 
   if (momentum && accel && recentMove > avgMove * 1.8 && recentMove > 0) {
@@ -171,12 +169,17 @@ export function vwapReclaimSignal(prices: number[]): SignalResult {
   const shortMA = sma(prices, 5);
   const currentATR = atr(prices, 10);
 
+  // Compute previous short MA without allocating a new array
+  const prevShortMA = prices.length >= 8
+    ? (prices[prices.length - 4] + prices[prices.length - 5] + prices[prices.length - 6] + prices[prices.length - 7] + prices[prices.length - 8]) / 5
+    : shortMA;
+
   // BUY: price was below VWAP, now reclaims it, and short-term trend is up
-  if (prev < vwap && current >= vwap && shortMA > sma(prices.slice(0, -3), 5)) {
+  if (prev < vwap && current >= vwap && shortMA > prevShortMA) {
     return { action: "BUY", sl: current - currentATR * 1.0, tp: current + currentATR * 2.2 };
   }
   // SELL: price was above VWAP, now drops below it, and short-term trend is down
-  if (prev > vwap && current <= vwap && shortMA < sma(prices.slice(0, -3), 5)) {
+  if (prev > vwap && current <= vwap && shortMA < prevShortMA) {
     return { action: "SELL", sl: current + currentATR * 1.0, tp: current - currentATR * 2.2 };
   }
   return { action: null, sl: 0, tp: 0 };

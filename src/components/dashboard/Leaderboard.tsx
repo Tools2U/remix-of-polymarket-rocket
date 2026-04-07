@@ -47,7 +47,7 @@ const Leaderboard = forwardRef<HTMLDivElement, LeaderboardProps>(({ portfolios }
     }).sort((a, b) => b.score - a.score);
   }, [portfolios]);
 
-  const medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣"];
+  const medals = ["🥇", "🥈", "🥉", "4️⃣", "5️⃣", "6️⃣", "7️⃣"];
 
   return (
     <div ref={ref} className="rounded-lg border border-border bg-card p-4 card-glow">
