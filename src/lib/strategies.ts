@@ -73,18 +73,16 @@ export function arbGodSignal(prices: number[]): SignalResult {
 export function latencySniperSignal(prices: number[]): SignalResult {
   if (prices.length < 12) return { action: null, sl: 0, tp: 0 };
   const current = prices[prices.length - 1];
-  const p1 = prices[prices.length - 1];
   const p2 = prices[prices.length - 2];
   const p3 = prices[prices.length - 3];
   const p4 = prices[prices.length - 4];
-  const p5 = prices[prices.length - 5];
 
   // 4-bar momentum
-  const momentum = p1 > p2 && p2 > p3 && p3 > p4;
+  const momentum = current > p2 && p2 > p3 && p3 > p4;
   // Acceleration: last move > previous move
-  const accel = (p1 - p2) > (p2 - p3);
+  const accel = (current - p2) > (p2 - p3);
   // Move significance
-  const recentMove = (p1 - p4) / p4;
+  const recentMove = (current - p4) / p4;
   const avgMove = atr(prices, 10) / current;
 
   if (momentum && accel && recentMove > avgMove * 1.8 && recentMove > 0) {
