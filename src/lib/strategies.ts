@@ -169,12 +169,17 @@ export function vwapReclaimSignal(prices: number[]): SignalResult {
   const shortMA = sma(prices, 5);
   const currentATR = atr(prices, 10);
 
+  // Compute previous short MA without allocating a new array
+  const prevShortMA = prices.length >= 8
+    ? (prices[prices.length - 4] + prices[prices.length - 5] + prices[prices.length - 6] + prices[prices.length - 7] + prices[prices.length - 8]) / 5
+    : shortMA;
+
   // BUY: price was below VWAP, now reclaims it, and short-term trend is up
-  if (prev < vwap && current >= vwap && shortMA > sma(prices.slice(0, -3), 5)) {
+  if (prev < vwap && current >= vwap && shortMA > prevShortMA) {
     return { action: "BUY", sl: current - currentATR * 1.0, tp: current + currentATR * 2.2 };
   }
   // SELL: price was above VWAP, now drops below it, and short-term trend is down
-  if (prev > vwap && current <= vwap && shortMA < sma(prices.slice(0, -3), 5)) {
+  if (prev > vwap && current <= vwap && shortMA < prevShortMA) {
     return { action: "SELL", sl: current + currentATR * 1.0, tp: current - currentATR * 2.2 };
   }
   return { action: null, sl: 0, tp: 0 };
