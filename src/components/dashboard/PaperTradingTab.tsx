@@ -44,7 +44,7 @@ const EXIT_LABELS: Record<string, string> = {
   signal: "Signal",
 };
 
-const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover"];
+const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover", "kronos_ai"];
 
 const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ portfolios, allTrades, totalPnl, totalEquity, btcPrice, activeStrategies }, ref) => {
   // Merge equity curves with forward-fill — memoized to avoid recalculating every render
