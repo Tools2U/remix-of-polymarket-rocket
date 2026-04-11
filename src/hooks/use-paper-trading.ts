@@ -175,6 +175,43 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
   const priceHistory = useRef<number[]>([]);
   const tickCount = useRef(0);
   const hasLoadedHistory = useRef(false);
+  
+  // AI prediction state
+  const aiSignal = useRef<{ signal: "BUY" | "SELL" | "HOLD"; confidence: number; timestamp: number }>({
+    signal: "HOLD", confidence: 0, timestamp: 0,
+  });
+  const aiCallInFlight = useRef(false);
+
+  // Poll AI prediction every 60s
+  useEffect(() => {
+    const fetchAI = async () => {
+      if (aiCallInFlight.current) return;
+      const prices = priceHistory.current;
+      if (prices.length < 20) return;
+      
+      aiCallInFlight.current = true;
+      try {
+        const { data, error } = await supabase.functions.invoke("ai-predict", {
+          body: { prices: prices.slice(-50), strategy: "ensemble" },
+        });
+        if (!error && data) {
+          aiSignal.current = {
+            signal: data.signal || "HOLD",
+            confidence: data.confidence || 0,
+            timestamp: Date.now(),
+          };
+        }
+      } catch (e) {
+        console.warn("AI predict error:", e);
+      } finally {
+        aiCallInFlight.current = false;
+      }
+    };
+
+    fetchAI();
+    const interval = setInterval(fetchAI, 60000); // Every 60s
+    return () => clearInterval(interval);
+  }, []);
 
   // Load persisted trades from DB on mount
   useEffect(() => {
