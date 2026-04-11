@@ -13,7 +13,7 @@ export interface Trade {
   market: string;
 }
 
-export type StrategyName = "arb_god" | "latency_sniper" | "momentum_moon" | "maker_chad" | "rsi_reversal" | "vwap_reclaim" | "ema_crossover";
+export type StrategyName = "arb_god" | "latency_sniper" | "momentum_moon" | "maker_chad" | "rsi_reversal" | "vwap_reclaim" | "ema_crossover" | "kronos_ai";
 
 export interface Strategy {
   id: StrategyName;
@@ -100,6 +100,16 @@ export const STRATEGIES: Strategy[] = [
     name: "EMA Trend Surfer",
     emoji: "🏄",
     description: "EMA 8/21 crossover with momentum confirmation. Rides macro trends with trailing logic.",
+    winRate: 0,
+    totalPnl: 0,
+    tradesCount: 0,
+    status: "active",
+  },
+  {
+    id: "kronos_ai",
+    name: "Kronos AI Oracle",
+    emoji: "🧠",
+    description: "AI-powered prediction using Kronos-inspired foundation model analysis. Confirms all signals + trades autonomously.",
     winRate: 0,
     totalPnl: 0,
     tradesCount: 0,
