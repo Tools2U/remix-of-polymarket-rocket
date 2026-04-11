@@ -292,7 +292,25 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
       const next = { ...prev };
 
       for (const id of STRATEGIES) {
-        const signal = SIGNAL_FN[id](prices);
+        // For kronos_ai strategy, use AI signal directly
+        const isAiStrategy = id === "kronos_ai";
+        const signal = isAiStrategy 
+          ? { action: null as "BUY" | "SELL" | null, sl: 0, tp: 0 }
+          : SIGNAL_FN[id](prices);
+
+        // Kronos AI: use cached AI prediction as signal
+        if (isAiStrategy) {
+          const ai = aiSignal.current;
+          const aiAge = now - ai.timestamp;
+          if (ai.signal !== "HOLD" && ai.confidence >= 60 && aiAge < 120000) {
+            const currentATR = prices.length > 11
+              ? prices.slice(-11).reduce((s, p, i, a) => i > 0 ? s + Math.abs(p - a[i-1]) : s, 0) / 10
+              : btcPrice * 0.003;
+            signal.action = ai.signal;
+            signal.sl = ai.signal === "BUY" ? btcPrice - currentATR * 1.0 : btcPrice + currentATR * 1.0;
+            signal.tp = ai.signal === "BUY" ? btcPrice + currentATR * 3.0 : btcPrice - currentATR * 3.0;
+          }
+        }
 
         // Skip if strategy is paused
         if (activeStrategies && !activeStrategies.has(id)) {
@@ -333,18 +351,35 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
           if (now - p.lastExitTime < MIN_TRADE_INTERVAL_MS) {
             // Too soon after last exit
           } else {
-            const side: "YES" | "NO" = signal.action === "BUY" ? "YES" : "NO";
-            if (side === "NO" && !CAN_SHORT[id]) {
-              // Long-only strategy
-            } else {
-              p.openPosition = {
-                side,
-                entryPrice: btcPrice,
-                entryTime: now,
-                size: posSize,
-                stopLoss: signal.sl,
-                takeProfit: signal.tp,
-              };
+            // AI GATE: For non-AI strategies, require AI agreement (confidence >= 40)
+            // or AI signal is stale (>2min) — let TA trade freely when AI is unavailable
+            const ai = aiSignal.current;
+            const aiAge = now - ai.timestamp;
+            const aiStale = aiAge > 120000;
+            let aiApproves = true;
+            
+            if (!isAiStrategy && !aiStale) {
+              // AI must not contradict: if AI says SELL, don't BUY (and vice versa)
+              if (ai.confidence >= 40) {
+                if (signal.action === "BUY" && ai.signal === "SELL") aiApproves = false;
+                if (signal.action === "SELL" && ai.signal === "BUY") aiApproves = false;
+              }
+            }
+
+            if (aiApproves) {
+              const side: "YES" | "NO" = signal.action === "BUY" ? "YES" : "NO";
+              if (side === "NO" && !CAN_SHORT[id]) {
+                // Long-only strategy
+              } else {
+                p.openPosition = {
+                  side,
+                  entryPrice: btcPrice,
+                  entryTime: now,
+                  size: posSize,
+                  stopLoss: signal.sl,
+                  takeProfit: signal.tp,
+                };
+              }
             }
           }
         }
