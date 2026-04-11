@@ -33,7 +33,7 @@ const RiskAnalytics = forwardRef<HTMLDivElement, RiskAnalyticsProps>(({ portfoli
   const drawdownData = useMemo(() => {
     if (allTrades.length === 0) return [];
     const sorted = [...allTrades].sort((a, b) => a.timestamp - b.timestamp);
-    let equity = 70000; // 7 strategies × $10K
+    let equity = 80000; // 8 strategies × $10K
     let peak = equity;
     const points: { time: number; equity: number; drawdown: number; drawdownPct: number }[] = [];
 
@@ -142,7 +142,7 @@ const RiskAnalytics = forwardRef<HTMLDivElement, RiskAnalyticsProps>(({ portfoli
   return (
     <div ref={ref} className="space-y-4">
       {/* Risk Metrics Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
         {strategyRisk.map((s, i) => (
           <motion.div
             key={s.id}

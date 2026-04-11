@@ -124,7 +124,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
       </div>
 
       {/* Portfolio cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 gap-3">
         {STRATEGIES.map((id, i) => {
           const p = portfolios[id];
           const meta = STRATEGY_META[id];
@@ -311,7 +311,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
       )}
 
       <div className="text-center text-[10px] text-muted-foreground font-mono py-1">
-        ⚠️ Paper trading only — no real orders placed · 7 strategies × $10,000 virtual each · Data persisted to database
+        ⚠️ Paper trading only — no real orders placed · 8 strategies × $10,000 virtual each · AI-enhanced · Data persisted to database
       </div>
     </div>
   );
