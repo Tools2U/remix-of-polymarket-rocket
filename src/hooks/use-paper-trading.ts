@@ -50,7 +50,7 @@ export interface PaperPortfolio {
 const INITIAL_BALANCE = 10000;
 const POSITION_PCT = 0.20; // 20% per trade for meaningful PnL
 const MIN_TRADE_INTERVAL_MS = 30000; // 30s cooldown to avoid overtrading
-const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover"];
+const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover", "kronos_ai"];
 
 function calcPnl(side: "YES" | "NO", entry: number, exit: number, size: number): number {
   const pct = side === "YES"
@@ -76,6 +76,7 @@ const MAX_HOLD_SEC: Record<StrategyName, number> = {
   rsi_reversal: 900,   // 15 min — RSI extremes need time
   vwap_reclaim: 600,   // 10 min — VWAP reclaim trend
   ema_crossover: 1200, // 20 min — EMA cross = macro trend
+  kronos_ai: 900,      // 15 min — AI prediction horizon
 };
 
 // Which strategies can go short
@@ -87,6 +88,7 @@ const CAN_SHORT: Record<StrategyName, boolean> = {
   rsi_reversal: true,
   vwap_reclaim: true,
   ema_crossover: true,
+  kronos_ai: true,
 };
 
 // Signal dispatch
@@ -98,6 +100,7 @@ const SIGNAL_FN: Record<StrategyName, (prices: number[]) => { action: "BUY" | "S
   rsi_reversal: rsiReversalSignal,
   vwap_reclaim: vwapReclaimSignal,
   ema_crossover: emaCrossoverSignal,
+  kronos_ai: () => ({ action: null, sl: 0, tp: 0 }), // AI-driven, not TA-based
 };
 
 // Save trade to DB (fire-and-forget)
@@ -172,6 +175,43 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
   const priceHistory = useRef<number[]>([]);
   const tickCount = useRef(0);
   const hasLoadedHistory = useRef(false);
+  
+  // AI prediction state
+  const aiSignal = useRef<{ signal: "BUY" | "SELL" | "HOLD"; confidence: number; timestamp: number }>({
+    signal: "HOLD", confidence: 0, timestamp: 0,
+  });
+  const aiCallInFlight = useRef(false);
+
+  // Poll AI prediction every 60s
+  useEffect(() => {
+    const fetchAI = async () => {
+      if (aiCallInFlight.current) return;
+      const prices = priceHistory.current;
+      if (prices.length < 20) return;
+      
+      aiCallInFlight.current = true;
+      try {
+        const { data, error } = await supabase.functions.invoke("ai-predict", {
+          body: { prices: prices.slice(-50), strategy: "ensemble" },
+        });
+        if (!error && data) {
+          aiSignal.current = {
+            signal: data.signal || "HOLD",
+            confidence: data.confidence || 0,
+            timestamp: Date.now(),
+          };
+        }
+      } catch (e) {
+        console.warn("AI predict error:", e);
+      } finally {
+        aiCallInFlight.current = false;
+      }
+    };
+
+    fetchAI();
+    const interval = setInterval(fetchAI, 60000); // Every 60s
+    return () => clearInterval(interval);
+  }, []);
 
   // Load persisted trades from DB on mount
   useEffect(() => {
@@ -252,7 +292,25 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
       const next = { ...prev };
 
       for (const id of STRATEGIES) {
-        const signal = SIGNAL_FN[id](prices);
+        // For kronos_ai strategy, use AI signal directly
+        const isAiStrategy = id === "kronos_ai";
+        const signal = isAiStrategy 
+          ? { action: null as "BUY" | "SELL" | null, sl: 0, tp: 0 }
+          : SIGNAL_FN[id](prices);
+
+        // Kronos AI: use cached AI prediction as signal
+        if (isAiStrategy) {
+          const ai = aiSignal.current;
+          const aiAge = now - ai.timestamp;
+          if (ai.signal !== "HOLD" && ai.confidence >= 60 && aiAge < 120000) {
+            const currentATR = prices.length > 11
+              ? prices.slice(-11).reduce((s, p, i, a) => i > 0 ? s + Math.abs(p - a[i-1]) : s, 0) / 10
+              : btcPrice * 0.003;
+            signal.action = ai.signal;
+            signal.sl = ai.signal === "BUY" ? btcPrice - currentATR * 1.0 : btcPrice + currentATR * 1.0;
+            signal.tp = ai.signal === "BUY" ? btcPrice + currentATR * 3.0 : btcPrice - currentATR * 3.0;
+          }
+        }
 
         // Skip if strategy is paused
         if (activeStrategies && !activeStrategies.has(id)) {
@@ -293,18 +351,35 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
           if (now - p.lastExitTime < MIN_TRADE_INTERVAL_MS) {
             // Too soon after last exit
           } else {
-            const side: "YES" | "NO" = signal.action === "BUY" ? "YES" : "NO";
-            if (side === "NO" && !CAN_SHORT[id]) {
-              // Long-only strategy
-            } else {
-              p.openPosition = {
-                side,
-                entryPrice: btcPrice,
-                entryTime: now,
-                size: posSize,
-                stopLoss: signal.sl,
-                takeProfit: signal.tp,
-              };
+            // AI GATE: For non-AI strategies, require AI agreement (confidence >= 40)
+            // or AI signal is stale (>2min) — let TA trade freely when AI is unavailable
+            const ai = aiSignal.current;
+            const aiAge = now - ai.timestamp;
+            const aiStale = aiAge > 120000;
+            let aiApproves = true;
+            
+            if (!isAiStrategy && !aiStale) {
+              // AI must not contradict: if AI says SELL, don't BUY (and vice versa)
+              if (ai.confidence >= 40) {
+                if (signal.action === "BUY" && ai.signal === "SELL") aiApproves = false;
+                if (signal.action === "SELL" && ai.signal === "BUY") aiApproves = false;
+              }
+            }
+
+            if (aiApproves) {
+              const side: "YES" | "NO" = signal.action === "BUY" ? "YES" : "NO";
+              if (side === "NO" && !CAN_SHORT[id]) {
+                // Long-only strategy
+              } else {
+                p.openPosition = {
+                  side,
+                  entryPrice: btcPrice,
+                  entryTime: now,
+                  size: posSize,
+                  stopLoss: signal.sl,
+                  takeProfit: signal.tp,
+                };
+              }
             }
           }
         }

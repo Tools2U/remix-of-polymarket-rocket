@@ -23,6 +23,7 @@ const STRATEGY_META: Record<StrategyName, { name: string; emoji: string }> = {
   rsi_reversal: { name: "RSI Mean Reverter", emoji: "🔄" },
   vwap_reclaim: { name: "VWAP Reclaim Alpha", emoji: "📊" },
   ema_crossover: { name: "EMA Trend Surfer", emoji: "🏄" },
+  kronos_ai: { name: "Kronos AI Oracle", emoji: "🧠" },
 };
 
 const COLORS: Record<StrategyName, string> = {
@@ -33,6 +34,7 @@ const COLORS: Record<StrategyName, string> = {
   rsi_reversal: "hsl(340, 75%, 60%)",
   vwap_reclaim: "hsl(160, 70%, 50%)",
   ema_crossover: "hsl(45, 90%, 55%)",
+  kronos_ai: "hsl(220, 90%, 65%)",
 };
 
 const EXIT_LABELS: Record<string, string> = {
@@ -42,7 +44,7 @@ const EXIT_LABELS: Record<string, string> = {
   signal: "Signal",
 };
 
-const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover"];
+const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover", "kronos_ai"];
 
 const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ portfolios, allTrades, totalPnl, totalEquity, btcPrice, activeStrategies }, ref) => {
   // Merge equity curves with forward-fill — memoized to avoid recalculating every render
@@ -88,7 +90,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
   const maxDD = Math.max(...STRATEGIES.map(id => portfolios[id].maxDrawdown), 0);
   const bestTrade = totalTrades > 0 ? Math.max(...STRATEGIES.map(id => portfolios[id].bestTrade)) : 0;
   const worstTrade = totalTrades > 0 ? Math.min(...STRATEGIES.map(id => portfolios[id].worstTrade)) : 0;
-  const activeCount = activeStrategies ? activeStrategies.size : 7;
+  const activeCount = activeStrategies ? activeStrategies.size : 8;
 
   // Aggregate profit factor
   const allPaperTrades = STRATEGIES.flatMap(id => portfolios[id].trades);
@@ -108,7 +110,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
           { label: "Win Rate", value: `${overallWinRate}%`, color: "text-foreground" },
           { label: "Max Drawdown", value: maxDD > 0 ? `-$${maxDD.toFixed(2)}` : "$0.00", color: "text-[hsl(var(--loss))]" },
           { label: "Profit Factor", value: `${overallPF}x`, color: "text-foreground" },
-          { label: "Active", value: `${activeCount}/7`, color: "text-foreground" },
+          { label: "Active", value: `${activeCount}/8`, color: "text-foreground" },
         ].map(stat => (
           <motion.div
             key={stat.label}
@@ -122,7 +124,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
       </div>
 
       {/* Portfolio cards */}
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 gap-3">
         {STRATEGIES.map((id, i) => {
           const p = portfolios[id];
           const meta = STRATEGY_META[id];
@@ -309,7 +311,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
       )}
 
       <div className="text-center text-[10px] text-muted-foreground font-mono py-1">
-        ⚠️ Paper trading only — no real orders placed · 7 strategies × $10,000 virtual each · Data persisted to database
+        ⚠️ Paper trading only — no real orders placed · 8 strategies × $10,000 virtual each · AI-enhanced · Data persisted to database
       </div>
     </div>
   );

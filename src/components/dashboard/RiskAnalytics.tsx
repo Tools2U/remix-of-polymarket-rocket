@@ -21,9 +21,10 @@ const STRATEGY_META: Record<StrategyName, { name: string; emoji: string; color: 
   rsi_reversal: { name: "RSI Reverter", emoji: "🔄", color: "hsl(340, 75%, 60%)" },
   vwap_reclaim: { name: "VWAP Reclaim", emoji: "📊", color: "hsl(160, 70%, 50%)" },
   ema_crossover: { name: "EMA Surfer", emoji: "🏄", color: "hsl(45, 90%, 55%)" },
+  kronos_ai: { name: "Kronos AI", emoji: "🧠", color: "hsl(220, 90%, 65%)" },
 };
 
-const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover"];
+const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover", "kronos_ai"];
 const INITIAL_BALANCE = 10000;
 
 const RiskAnalytics = forwardRef<HTMLDivElement, RiskAnalyticsProps>(({ portfolios, allTrades, totalEquity }, ref) => {
@@ -32,7 +33,7 @@ const RiskAnalytics = forwardRef<HTMLDivElement, RiskAnalyticsProps>(({ portfoli
   const drawdownData = useMemo(() => {
     if (allTrades.length === 0) return [];
     const sorted = [...allTrades].sort((a, b) => a.timestamp - b.timestamp);
-    let equity = 70000; // 7 strategies × $10K
+    let equity = 80000; // 8 strategies × $10K
     let peak = equity;
     const points: { time: number; equity: number; drawdown: number; drawdownPct: number }[] = [];
 
@@ -141,7 +142,7 @@ const RiskAnalytics = forwardRef<HTMLDivElement, RiskAnalyticsProps>(({ portfoli
   return (
     <div ref={ref} className="space-y-4">
       {/* Risk Metrics Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-7 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 xl:grid-cols-8 gap-3">
         {strategyRisk.map((s, i) => (
           <motion.div
             key={s.id}

@@ -15,9 +15,10 @@ const STRATEGY_META: Record<StrategyName, { name: string; emoji: string }> = {
   rsi_reversal: { name: "RSI Mean Reverter", emoji: "🔄" },
   vwap_reclaim: { name: "VWAP Reclaim Alpha", emoji: "📊" },
   ema_crossover: { name: "EMA Trend Surfer", emoji: "🏄" },
+  kronos_ai: { name: "Kronos AI Oracle", emoji: "🧠" },
 };
 
-const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover"];
+const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover", "kronos_ai"];
 
 type SortKey = "pnl" | "winRate" | "profitFactor" | "trades" | "drawdown";
 

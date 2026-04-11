@@ -60,6 +60,7 @@ const COLORS = [
   "hsl(340, 75%, 60%)",
   "hsl(160, 70%, 50%)",
   "hsl(45, 90%, 55%)",
+  "hsl(220, 90%, 65%)", // Kronos AI
 ];
 
 const EXIT_LABELS: Record<string, string> = {
@@ -208,11 +209,11 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
               <span>📅 {new Date(results.startDate).toLocaleDateString()} → {new Date(results.endDate).toLocaleDateString()}</span>
               <span>🕐 1-hour intervals</span>
               <span>₿ BTC/USD</span>
-              <span>🤖 7 strategies</span>
+              <span>🤖 8 strategies + AI</span>
             </div>
 
             {/* Strategy cards */}
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-7 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 xl:grid-cols-8 gap-3">
               {results.strategies.map((s, i) => (
                 <motion.div
                   key={s.id}
@@ -277,7 +278,7 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
             {/* Equity Curve */}
             <div className="rounded-lg border border-border bg-card p-4">
               <h3 className="text-sm font-semibold text-foreground font-[Space_Grotesk] mb-3 flex items-center gap-2">
-                📈 Equity Curves {selectedStrategy ? `— ${selected?.emoji} ${selected?.name}` : "— All 7 Strategies"}
+                📈 Equity Curves {selectedStrategy ? `— ${selected?.emoji} ${selected?.name}` : "— All 8 Strategies"}
               </h3>
               <div className="h-[360px]">
                 <ResponsiveContainer width="100%" height="100%">
@@ -423,7 +424,7 @@ const BacktestTab = forwardRef<HTMLDivElement>((_, ref) => {
         <div className="text-center py-16 text-muted-foreground font-mono text-sm">
           <div className="text-4xl mb-4 animate-pulse">⏳</div>
           <div>Running {selectedDays}D backtest on real BTC candles...</div>
-          <div className="text-xs mt-1">Fetching hourly candle data · 7 strategies</div>
+          <div className="text-xs mt-1">Fetching hourly candle data · 8 strategies + AI</div>
         </div>
       )}
     </div>
