@@ -23,6 +23,7 @@ const STRATEGY_META: Record<StrategyName, { name: string; emoji: string }> = {
   rsi_reversal: { name: "RSI Mean Reverter", emoji: "🔄" },
   vwap_reclaim: { name: "VWAP Reclaim Alpha", emoji: "📊" },
   ema_crossover: { name: "EMA Trend Surfer", emoji: "🏄" },
+  kronos_ai: { name: "Kronos AI Oracle", emoji: "🧠" },
 };
 
 const COLORS: Record<StrategyName, string> = {
@@ -33,6 +34,7 @@ const COLORS: Record<StrategyName, string> = {
   rsi_reversal: "hsl(340, 75%, 60%)",
   vwap_reclaim: "hsl(160, 70%, 50%)",
   ema_crossover: "hsl(45, 90%, 55%)",
+  kronos_ai: "hsl(220, 90%, 65%)",
 };
 
 const EXIT_LABELS: Record<string, string> = {
