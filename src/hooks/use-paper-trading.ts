@@ -50,7 +50,7 @@ export interface PaperPortfolio {
 const INITIAL_BALANCE = 10000;
 const POSITION_PCT = 0.20; // 20% per trade for meaningful PnL
 const MIN_TRADE_INTERVAL_MS = 30000; // 30s cooldown to avoid overtrading
-const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover"];
+const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover", "kronos_ai"];
 
 function calcPnl(side: "YES" | "NO", entry: number, exit: number, size: number): number {
   const pct = side === "YES"
@@ -76,6 +76,7 @@ const MAX_HOLD_SEC: Record<StrategyName, number> = {
   rsi_reversal: 900,   // 15 min — RSI extremes need time
   vwap_reclaim: 600,   // 10 min — VWAP reclaim trend
   ema_crossover: 1200, // 20 min — EMA cross = macro trend
+  kronos_ai: 900,      // 15 min — AI prediction horizon
 };
 
 // Which strategies can go short
@@ -87,6 +88,7 @@ const CAN_SHORT: Record<StrategyName, boolean> = {
   rsi_reversal: true,
   vwap_reclaim: true,
   ema_crossover: true,
+  kronos_ai: true,
 };
 
 // Signal dispatch
@@ -98,6 +100,7 @@ const SIGNAL_FN: Record<StrategyName, (prices: number[]) => { action: "BUY" | "S
   rsi_reversal: rsiReversalSignal,
   vwap_reclaim: vwapReclaimSignal,
   ema_crossover: emaCrossoverSignal,
+  kronos_ai: () => ({ action: null, sl: 0, tp: 0 }), // AI-driven, not TA-based
 };
 
 // Save trade to DB (fire-and-forget)
