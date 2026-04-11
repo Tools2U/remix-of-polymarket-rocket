@@ -60,6 +60,7 @@ const COLORS = [
   "hsl(340, 75%, 60%)",
   "hsl(160, 70%, 50%)",
   "hsl(45, 90%, 55%)",
+  "hsl(220, 90%, 65%)", // Kronos AI
 ];
 
 const EXIT_LABELS: Record<string, string> = {
