@@ -48,8 +48,8 @@ export interface PaperPortfolio {
 }
 
 const INITIAL_BALANCE = 10000;
-const POSITION_PCT = 0.06;
-const MIN_TRADE_INTERVAL_MS = 2000;
+const POSITION_PCT = 0.20; // 20% per trade for meaningful PnL
+const MIN_TRADE_INTERVAL_MS = 30000; // 30s cooldown to avoid overtrading
 const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover"];
 
 function calcPnl(side: "YES" | "NO", entry: number, exit: number, size: number): number {
@@ -67,14 +67,15 @@ function calcProfitFactor(trades: PaperTrade[]): number {
 }
 
 // Maximum hold time per strategy (seconds)
+// Hold times in seconds — long enough for BTC to actually move
 const MAX_HOLD_SEC: Record<StrategyName, number> = {
-  arb_god: 30,
-  latency_sniper: 15,
-  momentum_moon: 60,
-  maker_chad: 90,
-  rsi_reversal: 120,
-  vwap_reclaim: 90,
-  ema_crossover: 180,
+  arb_god: 300,       // 5 min — mean reversion needs time to revert
+  latency_sniper: 180, // 3 min — momentum burst 
+  momentum_moon: 600,  // 10 min — channel breakout rides trend
+  maker_chad: 600,     // 10 min — Bollinger reversion to mean
+  rsi_reversal: 900,   // 15 min — RSI extremes need time
+  vwap_reclaim: 600,   // 10 min — VWAP reclaim trend
+  ema_crossover: 1200, // 20 min — EMA cross = macro trend
 };
 
 // Which strategies can go short

@@ -52,18 +52,22 @@ export function arbGodSignal(prices: number[]): SignalResult {
   const current = prices[prices.length - 1];
   const deviation = (current - avg) / avg;
 
-  // Volatility gate: only trade when recent volatility is moderate (not chaotic)
+  // Volatility gate: only trade in moderate conditions
   const recentATR = atr(prices, 8);
   const atrPct = recentATR / current;
-  if (atrPct > 0.008) return { action: null, sl: 0, tp: 0 }; // Too volatile, skip
+  if (atrPct > 0.006 || atrPct < 0.0001) return { action: null, sl: 0, tp: 0 };
 
-  const risk = current * 0.002;  // 0.2% risk
-  const reward = risk * 2.5;     // 1:2.5 R:R
+  const risk = current * 0.003;  // 0.3% risk
+  const reward = risk * 3.0;     // 1:3 R:R — let winners run
 
-  if (deviation < -0.0004) {
+  // Tighter entry: need stronger deviation + trend confirmation
+  const shortMA = sma(prices, 3);
+  if (deviation < -0.001 && shortMA < current) {
+    // Price below avg but bouncing — mean reversion BUY
     return { action: "BUY", sl: current - risk, tp: current + reward };
   }
-  if (deviation > 0.0004) {
+  if (deviation > 0.001 && shortMA > current) {
+    // Price above avg but fading — mean reversion SELL
     return { action: "SELL", sl: current + risk, tp: current - reward };
   }
   return { action: null, sl: 0, tp: 0 };
@@ -81,13 +85,16 @@ export function latencySniperSignal(prices: number[]): SignalResult {
   const momentum = current > p2 && p2 > p3 && p3 > p4;
   // Acceleration: last move > previous move
   const accel = (current - p2) > (p2 - p3);
-  // Move significance
+  // Move significance — require strong momentum burst
   const recentMove = (current - p4) / p4;
   const avgMove = atr(prices, 10) / current;
 
-  if (momentum && accel && recentMove > avgMove * 1.8 && recentMove > 0) {
-    const risk = current * 0.003;  // 0.3% SL
-    return { action: "BUY", sl: current - risk, tp: current + risk * 2 };
+  // Also require RSI > 55 for momentum confirmation
+  const currentRsi = rsi(prices, 14);
+
+  if (momentum && accel && recentMove > avgMove * 2.5 && recentMove > 0.001 && currentRsi > 55) {
+    const risk = current * 0.004;  // 0.4% SL
+    return { action: "BUY", sl: current - risk, tp: current + risk * 3 };
   }
   return { action: null, sl: 0, tp: 0 };
 }
@@ -102,17 +109,18 @@ export function momentumMoonSignal(prices: number[]): SignalResult {
   const range = high - low;
   if (range <= 0) return { action: null, sl: 0, tp: 0 };
 
-  // Range expansion: current range should be meaningful vs price
+  // Range expansion: require meaningful range
   const rangePct = range / current;
-  if (rangePct < 0.001) return { action: null, sl: 0, tp: 0 }; // Too tight, skip
+  if (rangePct < 0.002) return { action: null, sl: 0, tp: 0 }; // Need 0.2%+ range
 
-  const risk = range * 0.4;
-  const reward = range * 0.9;
+  const risk = range * 0.3;
+  const reward = range * 1.2; // 1:4 R:R on breakouts — let them run
 
-  if (current > high) {
+  // Require breakout by at least 10% of range (not just 1 tick over)
+  if (current > high + range * 0.1) {
     return { action: "BUY", sl: current - risk, tp: current + reward };
   }
-  if (current < low) {
+  if (current < low - range * 0.1) {
     return { action: "SELL", sl: current + risk, tp: current - reward };
   }
   return { action: null, sl: 0, tp: 0 };
@@ -127,15 +135,15 @@ export function makerChadSignal(prices: number[]): SignalResult {
   const current = prices[prices.length - 1];
   const zScore = stdDev > 0 ? (current - mean) / stdDev : 0;
 
-  // Higher z-score threshold = more selective = better win rate
-  if (zScore < -2.0) {
-    const risk = stdDev * 0.6;
-    const target = mean - stdDev * 0.3; // Target slightly below mean (conservative)
+  // Z > 2.5 = very selective = higher win rate
+  if (zScore < -2.5) {
+    const risk = stdDev * 0.5;
+    const target = mean; // Target full mean reversion
     return { action: "BUY", sl: current - risk, tp: target };
   }
-  if (zScore > 2.0) {
-    const risk = stdDev * 0.6;
-    const target = mean + stdDev * 0.3;
+  if (zScore > 2.5) {
+    const risk = stdDev * 0.5;
+    const target = mean;
     return { action: "SELL", sl: current + risk, tp: target };
   }
   return { action: null, sl: 0, tp: 0 };
@@ -149,12 +157,12 @@ export function rsiReversalSignal(prices: number[]): SignalResult {
   const currentATR = atr(prices, 10);
   const current = prices[prices.length - 1];
   
-  // More extreme thresholds = higher win rate
-  if (currentRsi < 20) {
-    return { action: "BUY", sl: current - currentATR * 1.2, tp: current + currentATR * 2.4 };
+  // Ultra-extreme RSI thresholds for high conviction
+  if (currentRsi < 15) {
+    return { action: "BUY", sl: current - currentATR * 1.0, tp: current + currentATR * 3.0 };
   }
-  if (currentRsi > 80) {
-    return { action: "SELL", sl: current + currentATR * 1.2, tp: current - currentATR * 2.4 };
+  if (currentRsi > 85) {
+    return { action: "SELL", sl: current + currentATR * 1.0, tp: current - currentATR * 3.0 };
   }
   return { action: null, sl: 0, tp: 0 };
 }
@@ -174,13 +182,16 @@ export function vwapReclaimSignal(prices: number[]): SignalResult {
     ? (prices[prices.length - 4] + prices[prices.length - 5] + prices[prices.length - 6] + prices[prices.length - 7] + prices[prices.length - 8]) / 5
     : shortMA;
 
-  // BUY: price was below VWAP, now reclaims it, and short-term trend is up
-  if (prev < vwap && current >= vwap && shortMA > prevShortMA) {
-    return { action: "BUY", sl: current - currentATR * 1.0, tp: current + currentATR * 2.2 };
+  // Require RSI confirmation for reclaim trades
+  const currentRsi = rsi(prices, 14);
+
+  // BUY: price reclaims VWAP + uptrend + RSI not overbought
+  if (prev < vwap && current >= vwap && shortMA > prevShortMA && currentRsi > 40 && currentRsi < 65) {
+    return { action: "BUY", sl: current - currentATR * 0.8, tp: current + currentATR * 2.5 };
   }
-  // SELL: price was above VWAP, now drops below it, and short-term trend is down
-  if (prev > vwap && current <= vwap && shortMA < prevShortMA) {
-    return { action: "SELL", sl: current + currentATR * 1.0, tp: current - currentATR * 2.2 };
+  // SELL: price drops below VWAP + downtrend + RSI not oversold
+  if (prev > vwap && current <= vwap && shortMA < prevShortMA && currentRsi > 35 && currentRsi < 60) {
+    return { action: "SELL", sl: current + currentATR * 0.8, tp: current - currentATR * 2.5 };
   }
   return { action: null, sl: 0, tp: 0 };
 }
@@ -196,17 +207,19 @@ export function emaCrossoverSignal(prices: number[]): SignalResult {
   const ema21Prev = ema(prices.slice(0, -1), 21);
   const currentATR = atr(prices, 10);
 
-  // Bullish cross: EMA8 crosses above EMA21
+  // Require RSI alignment for cross confirmation
+  const currentRsi = rsi(prices, 14);
+
+  // Bullish cross: EMA8 crosses above EMA21 + RSI rising (>50)
   if (ema8Prev <= ema21Prev && ema8Now > ema21Now) {
-    // Confirm with price above both EMAs
-    if (current > ema8Now) {
-      return { action: "BUY", sl: current - currentATR * 1.5, tp: current + currentATR * 3.0 };
+    if (current > ema8Now && currentRsi > 50) {
+      return { action: "BUY", sl: current - currentATR * 1.2, tp: current + currentATR * 3.5 };
     }
   }
-  // Bearish cross: EMA8 crosses below EMA21
+  // Bearish cross: EMA8 crosses below EMA21 + RSI falling (<50)
   if (ema8Prev >= ema21Prev && ema8Now < ema21Now) {
-    if (current < ema8Now) {
-      return { action: "SELL", sl: current + currentATR * 1.5, tp: current - currentATR * 3.0 };
+    if (current < ema8Now && currentRsi < 50) {
+      return { action: "SELL", sl: current + currentATR * 1.2, tp: current - currentATR * 3.5 };
     }
   }
   return { action: null, sl: 0, tp: 0 };
