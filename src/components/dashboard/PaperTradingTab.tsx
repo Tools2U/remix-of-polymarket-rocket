@@ -90,7 +90,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
   const maxDD = Math.max(...STRATEGIES.map(id => portfolios[id].maxDrawdown), 0);
   const bestTrade = totalTrades > 0 ? Math.max(...STRATEGIES.map(id => portfolios[id].bestTrade)) : 0;
   const worstTrade = totalTrades > 0 ? Math.min(...STRATEGIES.map(id => portfolios[id].worstTrade)) : 0;
-  const activeCount = activeStrategies ? activeStrategies.size : 7;
+  const activeCount = activeStrategies ? activeStrategies.size : 8;
 
   // Aggregate profit factor
   const allPaperTrades = STRATEGIES.flatMap(id => portfolios[id].trades);
@@ -110,7 +110,7 @@ const PaperTradingTab = forwardRef<HTMLDivElement, PaperTradingTabProps>(({ port
           { label: "Win Rate", value: `${overallWinRate}%`, color: "text-foreground" },
           { label: "Max Drawdown", value: maxDD > 0 ? `-$${maxDD.toFixed(2)}` : "$0.00", color: "text-[hsl(var(--loss))]" },
           { label: "Profit Factor", value: `${overallPF}x`, color: "text-foreground" },
-          { label: "Active", value: `${activeCount}/7`, color: "text-foreground" },
+          { label: "Active", value: `${activeCount}/8`, color: "text-foreground" },
         ].map(stat => (
           <motion.div
             key={stat.label}
