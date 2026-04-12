@@ -16,7 +16,7 @@ export interface PaperTrade {
   size: number;
   pnl: number;
   status: "filled" | "open";
-  exitReason?: "sl" | "tp" | "timeout" | "signal";
+  exitReason?: "sl" | "tp" | "timeout" | "signal" | "trailing";
   entryTime: number;
   holdDuration: number;
 }
@@ -40,17 +40,69 @@ export interface PaperPortfolio {
     size: number;
     stopLoss: number;
     takeProfit: number;
+    trailingStop: number | null; // Dynamic trailing SL
+    bestPrice: number; // Best price seen while in trade
   } | null;
   lastExitTime: number;
   trades: PaperTrade[];
   equityCurve: { time: number; equity: number }[];
-  peakEquity: number; // Track peak incrementally for drawdown
+  peakEquity: number;
 }
 
 const INITIAL_BALANCE = 10000;
-const POSITION_PCT = 0.20; // 20% per trade for meaningful PnL
-const MIN_TRADE_INTERVAL_MS = 30000; // 30s cooldown to avoid overtrading
+const POSITION_PCT = 0.15; // 15% per trade — conservative but meaningful
 const STRATEGIES: StrategyName[] = ["arb_god", "latency_sniper", "momentum_moon", "maker_chad", "rsi_reversal", "vwap_reclaim", "ema_crossover", "kronos_ai"];
+
+// Minimum cooldown between trades per strategy (ms)
+// Longer cooldowns = fewer trades = higher quality
+const MIN_COOLDOWN_MS: Record<StrategyName, number> = {
+  arb_god: 120000,       // 2 min
+  latency_sniper: 90000, // 1.5 min
+  momentum_moon: 180000, // 3 min
+  maker_chad: 180000,    // 3 min
+  rsi_reversal: 300000,  // 5 min — very selective
+  vwap_reclaim: 180000,  // 3 min
+  ema_crossover: 300000, // 5 min — macro signals
+  kronos_ai: 120000,     // 2 min
+};
+
+// Maximum hold time per strategy (seconds)
+const MAX_HOLD_SEC: Record<StrategyName, number> = {
+  arb_god: 600,          // 10 min
+  latency_sniper: 300,   // 5 min
+  momentum_moon: 900,    // 15 min
+  maker_chad: 900,       // 15 min
+  rsi_reversal: 1200,    // 20 min
+  vwap_reclaim: 900,     // 15 min
+  ema_crossover: 1800,   // 30 min
+  kronos_ai: 1200,       // 20 min
+};
+
+// Trailing stop config: activates after price moves X% in favor
+const TRAILING_ACTIVATION_PCT = 0.003; // 0.3% profit to activate trailing
+const TRAILING_DISTANCE_PCT = 0.002;   // Trail by 0.2%
+
+const CAN_SHORT: Record<StrategyName, boolean> = {
+  arb_god: true,
+  latency_sniper: false,
+  momentum_moon: true,
+  maker_chad: true,
+  rsi_reversal: true,
+  vwap_reclaim: true,
+  ema_crossover: true,
+  kronos_ai: true,
+};
+
+const SIGNAL_FN: Record<StrategyName, (prices: number[]) => { action: "BUY" | "SELL" | null; sl: number; tp: number }> = {
+  arb_god: arbGodSignal,
+  latency_sniper: latencySniperSignal,
+  momentum_moon: momentumMoonSignal,
+  maker_chad: makerChadSignal,
+  rsi_reversal: rsiReversalSignal,
+  vwap_reclaim: vwapReclaimSignal,
+  ema_crossover: emaCrossoverSignal,
+  kronos_ai: () => ({ action: null, sl: 0, tp: 0 }),
+};
 
 function calcPnl(side: "YES" | "NO", entry: number, exit: number, size: number): number {
   const pct = side === "YES"
@@ -66,50 +118,10 @@ function calcProfitFactor(trades: PaperTrade[]): number {
   return +(grossWins / grossLosses).toFixed(2);
 }
 
-// Maximum hold time per strategy (seconds)
-// Hold times in seconds — long enough for BTC to actually move
-const MAX_HOLD_SEC: Record<StrategyName, number> = {
-  arb_god: 300,       // 5 min — mean reversion needs time to revert
-  latency_sniper: 180, // 3 min — momentum burst 
-  momentum_moon: 600,  // 10 min — channel breakout rides trend
-  maker_chad: 600,     // 10 min — Bollinger reversion to mean
-  rsi_reversal: 900,   // 15 min — RSI extremes need time
-  vwap_reclaim: 600,   // 10 min — VWAP reclaim trend
-  ema_crossover: 1200, // 20 min — EMA cross = macro trend
-  kronos_ai: 900,      // 15 min — AI prediction horizon
-};
-
-// Which strategies can go short
-const CAN_SHORT: Record<StrategyName, boolean> = {
-  arb_god: true,
-  latency_sniper: false,
-  momentum_moon: true,
-  maker_chad: true,
-  rsi_reversal: true,
-  vwap_reclaim: true,
-  ema_crossover: true,
-  kronos_ai: true,
-};
-
-// Signal dispatch
-const SIGNAL_FN: Record<StrategyName, (prices: number[]) => { action: "BUY" | "SELL" | null; sl: number; tp: number }> = {
-  arb_god: arbGodSignal,
-  latency_sniper: latencySniperSignal,
-  momentum_moon: momentumMoonSignal,
-  maker_chad: makerChadSignal,
-  rsi_reversal: rsiReversalSignal,
-  vwap_reclaim: vwapReclaimSignal,
-  ema_crossover: emaCrossoverSignal,
-  kronos_ai: () => ({ action: null, sl: 0, tp: 0 }), // AI-driven, not TA-based
-};
-
-// Save trade to DB (fire-and-forget)
 const persistedIds = new Set<string>();
-
 function persistTrade(trade: PaperTrade) {
   if (persistedIds.has(trade.id)) return;
   persistedIds.add(trade.id);
-
   supabase.from("paper_trades").insert({
     strategy: trade.strategy,
     side: trade.side,
@@ -155,7 +167,6 @@ function updatePortfolioStats(p: PaperPortfolio): void {
   p.winRate = p.tradesCount > 0 ? +((wins.length / p.tradesCount) * 100).toFixed(1) : 0;
   p.totalPnl = +(p.equity - INITIAL_BALANCE).toFixed(2);
   p.profitFactor = calcProfitFactor(p.trades);
-
   if (p.tradesCount > 0) {
     const pnls = p.trades.map(t => t.pnl);
     p.bestTrade = +Math.max(...pnls).toFixed(2);
@@ -166,13 +177,13 @@ function updatePortfolioStats(p: PaperPortfolio): void {
 export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrategies?: Set<StrategyName>) => {
   const [portfolios, setPortfolios] = useState<Record<StrategyName, PaperPortfolio>>(() => {
     const initial: Record<string, PaperPortfolio> = {};
-    for (const s of STRATEGIES) {
-      initial[s] = createEmptyPortfolio(s);
-    }
+    for (const s of STRATEGIES) initial[s] = createEmptyPortfolio(s);
     return initial as Record<StrategyName, PaperPortfolio>;
   });
 
+  // Sample prices every 3 seconds to reduce tick noise
   const priceHistory = useRef<number[]>([]);
+  const lastSampleTime = useRef(0);
   const tickCount = useRef(0);
   const hasLoadedHistory = useRef(false);
   
@@ -207,9 +218,8 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
         aiCallInFlight.current = false;
       }
     };
-
     fetchAI();
-    const interval = setInterval(fetchAI, 60000); // Every 60s
+    const interval = setInterval(fetchAI, 60000);
     return () => clearInterval(interval);
   }, []);
 
@@ -217,7 +227,6 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
   useEffect(() => {
     if (hasLoadedHistory.current) return;
     hasLoadedHistory.current = true;
-
     supabase
       .from("paper_trades")
       .select("*")
@@ -225,28 +234,23 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
       .limit(5000)
       .then(({ data, error }) => {
         if (error || !data || data.length === 0) return;
-
         setPortfolios(prev => {
           const next = { ...prev };
           for (const s of STRATEGIES) {
             const stratTrades = data.filter(t => t.strategy === s);
             if (stratTrades.length === 0) continue;
-
             const p = createEmptyPortfolio(s);
             let balance = INITIAL_BALANCE;
             let peak = INITIAL_BALANCE;
             let maxDD = 0;
-
             for (const t of stratTrades) {
               const pnl = Number(t.pnl);
               balance = +(balance + pnl).toFixed(2);
               if (balance > peak) peak = balance;
               const dd = peak - balance;
               if (dd > maxDD) maxDD = dd;
-
               const entryTime = new Date(t.entry_time).getTime();
               const exitTime = new Date(t.exit_time).getTime();
-
               p.trades.push({
                 id: t.id,
                 timestamp: exitTime,
@@ -262,7 +266,6 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
                 exitReason: t.exit_reason as PaperTrade["exitReason"],
               });
             }
-
             p.balance = balance;
             p.equity = balance;
             p.peakEquity = peak;
@@ -278,37 +281,55 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
   useEffect(() => {
     if (btcPrice <= 0) return;
 
-    const lastPrice = priceHistory.current[priceHistory.current.length - 1];
-    if (lastPrice === btcPrice && priceHistory.current.length > 0) return;
+    const now = Date.now();
 
-    priceHistory.current.push(btcPrice);
-    if (priceHistory.current.length > 300) priceHistory.current.shift();
+    // Sample price every 3 seconds to reduce noise in signal calculations
+    if (now - lastSampleTime.current >= 3000 || priceHistory.current.length === 0) {
+      const lastPrice = priceHistory.current[priceHistory.current.length - 1];
+      if (lastPrice !== btcPrice) {
+        priceHistory.current.push(btcPrice);
+        if (priceHistory.current.length > 300) priceHistory.current.shift();
+        lastSampleTime.current = now;
+      }
+    }
 
     tickCount.current++;
     const prices = priceHistory.current;
-    const now = Date.now();
+
+    // Need minimum price history before trading
+    if (prices.length < 30) return;
 
     setPortfolios(prev => {
       const next = { ...prev };
 
       for (const id of STRATEGIES) {
-        // For kronos_ai strategy, use AI signal directly
         const isAiStrategy = id === "kronos_ai";
-        const signal = isAiStrategy 
-          ? { action: null as "BUY" | "SELL" | null, sl: 0, tp: 0 }
-          : SIGNAL_FN[id](prices);
+        
+        // Only run signal computation every 5 ticks to reduce noise
+        let signal = { action: null as "BUY" | "SELL" | null, sl: 0, tp: 0 };
+        if (tickCount.current % 5 === 0 || prev[id].openPosition) {
+          signal = isAiStrategy 
+            ? { action: null, sl: 0, tp: 0 }
+            : SIGNAL_FN[id](prices);
+        }
 
-        // Kronos AI: use cached AI prediction as signal
+        // Kronos AI: use cached AI prediction
         if (isAiStrategy) {
           const ai = aiSignal.current;
           const aiAge = now - ai.timestamp;
           if (ai.signal !== "HOLD" && ai.confidence >= 60 && aiAge < 120000) {
-            const currentATR = prices.length > 11
-              ? prices.slice(-11).reduce((s, p, i, a) => i > 0 ? s + Math.abs(p - a[i-1]) : s, 0) / 10
-              : btcPrice * 0.003;
+            // Compute ATR from sampled prices (more stable)
+            let currentATR = btcPrice * 0.002; // fallback
+            if (prices.length > 50) {
+              let sum = 0;
+              for (let i = prices.length - 50; i < prices.length - 1; i++) {
+                sum += Math.abs(prices[i + 1] - prices[i]);
+              }
+              currentATR = sum / 49;
+            }
             signal.action = ai.signal;
-            signal.sl = ai.signal === "BUY" ? btcPrice - currentATR * 1.0 : btcPrice + currentATR * 1.0;
-            signal.tp = ai.signal === "BUY" ? btcPrice + currentATR * 3.0 : btcPrice - currentATR * 3.0;
+            signal.sl = ai.signal === "BUY" ? btcPrice - currentATR * 2.0 : btcPrice + currentATR * 2.0;
+            signal.tp = ai.signal === "BUY" ? btcPrice + currentATR * 4.0 : btcPrice - currentATR * 4.0;
           }
         }
 
@@ -348,28 +369,25 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
 
         // ── ENTRY ──
         if (!p.openPosition && signal.action && posSize > 10) {
-          if (now - p.lastExitTime < MIN_TRADE_INTERVAL_MS) {
-            // Too soon after last exit
+          const cooldown = MIN_COOLDOWN_MS[id];
+          if (now - p.lastExitTime < cooldown) {
+            // Cooldown not elapsed
           } else {
-            // AI GATE: For non-AI strategies, require AI agreement (confidence >= 40)
-            // or AI signal is stale (>2min) — let TA trade freely when AI is unavailable
+            // AI GATE: require AI agreement for non-AI strategies
             const ai = aiSignal.current;
             const aiAge = now - ai.timestamp;
             const aiStale = aiAge > 120000;
             let aiApproves = true;
             
-            if (!isAiStrategy && !aiStale) {
-              // AI must not contradict: if AI says SELL, don't BUY (and vice versa)
-              if (ai.confidence >= 40) {
-                if (signal.action === "BUY" && ai.signal === "SELL") aiApproves = false;
-                if (signal.action === "SELL" && ai.signal === "BUY") aiApproves = false;
-              }
+            if (!isAiStrategy && !aiStale && ai.confidence >= 40) {
+              if (signal.action === "BUY" && ai.signal === "SELL") aiApproves = false;
+              if (signal.action === "SELL" && ai.signal === "BUY") aiApproves = false;
             }
 
             if (aiApproves) {
               const side: "YES" | "NO" = signal.action === "BUY" ? "YES" : "NO";
               if (side === "NO" && !CAN_SHORT[id]) {
-                // Long-only strategy
+                // Long-only strategy, skip SELL signals
               } else {
                 p.openPosition = {
                   side,
@@ -378,41 +396,75 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
                   size: posSize,
                   stopLoss: signal.sl,
                   takeProfit: signal.tp,
+                  trailingStop: null,
+                  bestPrice: btcPrice,
                 };
               }
             }
           }
         }
 
-        // ── EXIT ──
+        // ── MANAGE OPEN POSITION (trailing stop + exit checks) ──
         if (p.openPosition) {
-          const elapsedSec = (now - p.openPosition.entryTime) / 1000;
+          const pos = p.openPosition;
+          const elapsedSec = (now - pos.entryTime) / 1000;
           const maxHold = MAX_HOLD_SEC[id];
 
-          const hitSL = p.openPosition.side === "YES"
-            ? btcPrice <= p.openPosition.stopLoss
-            : btcPrice >= p.openPosition.stopLoss;
-          const hitTP = p.openPosition.side === "YES"
-            ? btcPrice >= p.openPosition.takeProfit
-            : btcPrice <= p.openPosition.takeProfit;
+          // Update best price and trailing stop
+          if (pos.side === "YES") {
+            if (btcPrice > pos.bestPrice) {
+              pos.bestPrice = btcPrice;
+              // Activate trailing stop once in sufficient profit
+              const profitPct = (btcPrice - pos.entryPrice) / pos.entryPrice;
+              if (profitPct >= TRAILING_ACTIVATION_PCT) {
+                const newTrail = btcPrice * (1 - TRAILING_DISTANCE_PCT);
+                if (!pos.trailingStop || newTrail > pos.trailingStop) {
+                  pos.trailingStop = newTrail;
+                }
+              }
+            }
+          } else {
+            if (btcPrice < pos.bestPrice) {
+              pos.bestPrice = btcPrice;
+              const profitPct = (pos.entryPrice - btcPrice) / pos.entryPrice;
+              if (profitPct >= TRAILING_ACTIVATION_PCT) {
+                const newTrail = btcPrice * (1 + TRAILING_DISTANCE_PCT);
+                if (!pos.trailingStop || newTrail < pos.trailingStop) {
+                  pos.trailingStop = newTrail;
+                }
+              }
+            }
+          }
+
+          // Check exit conditions
+          const hitSL = pos.side === "YES"
+            ? btcPrice <= pos.stopLoss
+            : btcPrice >= pos.stopLoss;
+          const hitTP = pos.side === "YES"
+            ? btcPrice >= pos.takeProfit
+            : btcPrice <= pos.takeProfit;
+          const hitTrailing = pos.trailingStop
+            ? (pos.side === "YES" ? btcPrice <= pos.trailingStop : btcPrice >= pos.trailingStop)
+            : false;
 
           let exitReason: PaperTrade["exitReason"] | null = null;
           if (hitSL) exitReason = "sl";
           else if (hitTP) exitReason = "tp";
+          else if (hitTrailing) exitReason = "trailing";
           else if (elapsedSec > maxHold) exitReason = "timeout";
 
           if (exitReason) {
-            const pnl = calcPnl(p.openPosition.side, p.openPosition.entryPrice, btcPrice, p.openPosition.size);
+            const pnl = calcPnl(pos.side, pos.entryPrice, btcPrice, pos.size);
             const trade: PaperTrade = {
               id: `${id}-${now}`,
               timestamp: now,
-              entryTime: p.openPosition.entryTime,
+              entryTime: pos.entryTime,
               holdDuration: Math.round(elapsedSec),
               strategy: id,
-              side: p.openPosition.side,
-              entryPrice: p.openPosition.entryPrice,
+              side: pos.side,
+              entryPrice: pos.entryPrice,
               exitPrice: btcPrice,
-              size: p.openPosition.size,
+              size: pos.size,
               pnl,
               status: "filled",
               exitReason,
@@ -433,14 +485,13 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
           p.equity = p.balance;
         }
 
-        // Track peak incrementally (O(1) instead of O(n))
         if (p.equity > p.peakEquity) p.peakEquity = p.equity;
         const currentDD = p.peakEquity - p.equity;
         if (currentDD > p.maxDrawdown) p.maxDrawdown = +currentDD.toFixed(2);
 
         updatePortfolioStats(p);
 
-        if (tickCount.current % 3 === 0) {
+        if (tickCount.current % 5 === 0) {
           p.equityCurve = [...p.equityCurve, { time: now, equity: p.equity }].slice(-500);
         }
 
