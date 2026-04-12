@@ -80,38 +80,54 @@ Strategy context: ${strategy || "general"}
 
 Analyze and provide your signal:`;
 
-    const response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${LOVABLE_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        model: "google/gemini-2.5-flash-lite",
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-        tools: [{
-          type: "function",
-          function: {
-            name: "trading_signal",
-            description: "Output a trading signal based on analysis",
-            parameters: {
-              type: "object",
-              properties: {
-                signal: { type: "string", enum: ["BUY", "SELL", "HOLD"] },
-                confidence: { type: "number", minimum: 0, maximum: 100 },
-                reason: { type: "string" },
+    // Use AbortController for 15s timeout to prevent edge function timeout
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 15000);
+
+    let response: Response;
+    try {
+      response = await fetch("https://ai.gateway.lovable.dev/v1/chat/completions", {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${LOVABLE_API_KEY}`,
+          "Content-Type": "application/json",
+        },
+        signal: controller.signal,
+        body: JSON.stringify({
+          model: "google/gemini-2.5-flash-lite",
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt },
+          ],
+          tools: [{
+            type: "function",
+            function: {
+              name: "trading_signal",
+              description: "Output a trading signal based on analysis",
+              parameters: {
+                type: "object",
+                properties: {
+                  signal: { type: "string", enum: ["BUY", "SELL", "HOLD"] },
+                  confidence: { type: "number", minimum: 0, maximum: 100 },
+                  reason: { type: "string" },
+                },
+                required: ["signal", "confidence", "reason"],
+                additionalProperties: false,
               },
-              required: ["signal", "confidence", "reason"],
-              additionalProperties: false,
             },
-          },
-        }],
-        tool_choice: { type: "function", function: { name: "trading_signal" } },
-      }),
-    });
+          }],
+          tool_choice: { type: "function", function: { name: "trading_signal" } },
+        }),
+      });
+    } catch (e) {
+      clearTimeout(timeout);
+      console.error("AI fetch aborted or failed:", e);
+      return new Response(JSON.stringify({ signal: "HOLD", confidence: 0, reason: "Timeout" }), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+    clearTimeout(timeout);
 
     if (!response.ok) {
       const errText = await response.text();
