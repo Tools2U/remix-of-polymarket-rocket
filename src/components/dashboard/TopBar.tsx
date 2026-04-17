@@ -7,6 +7,7 @@ interface TopBarProps {
   totalEquity: number;
   totalTrades: number;
   dataStatus?: "loading" | "live" | "error";
+  aiState?: { signal: "BUY" | "SELL" | "HOLD"; confidence: number; reason: string; timestamp: number };
 }
 
 function formatVolume(v: number): string {
@@ -16,9 +17,19 @@ function formatVolume(v: number): string {
   return v.toFixed(0);
 }
 
-const TopBar = ({ marketData, totalPnl, totalEquity, totalTrades, dataStatus = "loading" }: TopBarProps) => {
+const TopBar = ({ marketData, totalPnl, totalEquity, totalTrades, dataStatus = "loading", aiState }: TopBarProps) => {
   const pnlColor = totalPnl >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]";
   const deltaColor = marketData.btcDelta >= 0 ? "text-[hsl(var(--profit))]" : "text-[hsl(var(--loss))]";
+
+  const aiAgeSec = aiState && aiState.timestamp > 0 ? Math.round((Date.now() - aiState.timestamp) / 1000) : null;
+  const aiActive = aiState && aiState.timestamp > 0 && aiAgeSec! < 180;
+  const aiColor = !aiActive
+    ? "text-muted-foreground border-border"
+    : aiState!.signal === "BUY"
+    ? "text-[hsl(var(--profit))] border-[hsl(var(--profit))]"
+    : aiState!.signal === "SELL"
+    ? "text-[hsl(var(--loss))] border-[hsl(var(--loss))]"
+    : "text-[hsl(var(--warning))] border-[hsl(var(--warning))]";
 
   return (
     <header className="border-b border-border bg-card/80 backdrop-blur-sm px-4 md:px-6 py-3">
@@ -83,6 +94,23 @@ const TopBar = ({ marketData, totalPnl, totalEquity, totalTrades, dataStatus = "
             <span className="text-muted-foreground">Trades</span>
             <span className="text-foreground font-bold">{totalTrades}</span>
           </div>
+
+          {/* Kronos AI live status */}
+          <motion.div
+            key={`${aiState?.signal}-${aiState?.confidence}`}
+            initial={{ scale: 0.95, opacity: 0.6 }}
+            animate={{ scale: 1, opacity: 1 }}
+            className={`flex items-center gap-1.5 px-2 py-1 rounded border ${aiColor} bg-card/40`}
+            title={aiState?.reason || "Kronos AI status"}
+          >
+            <span className="text-[10px] uppercase opacity-70">AI</span>
+            <span className="text-xs font-bold">
+              {aiActive ? aiState!.signal : "WARMING"}
+            </span>
+            {aiActive && (
+              <span className="text-[10px] font-mono opacity-80">{aiState!.confidence}%</span>
+            )}
+          </motion.div>
         </div>
 
         {/* Status */}

@@ -64,7 +64,7 @@ const Index = () => {
     toggleStrategy(id);
   }, [toggleStrategy]);
 
-  const { portfolios, allTrades, totalPnl, totalEquity } = usePaperTrading(
+  const { portfolios, allTrades, totalPnl, totalEquity, aiState } = usePaperTrading(
     marketData.btcPrice, marketData.volume24h, activeStrategySet
   );
 
@@ -100,7 +100,7 @@ const Index = () => {
     <div className="min-h-screen flex flex-col bg-background relative">
       <div className="fixed inset-0 scanline z-50 pointer-events-none" />
 
-      <TopBar marketData={marketData} totalPnl={totalPnl} totalEquity={totalEquity} totalTrades={allTrades.length} dataStatus={dataStatus} />
+      <TopBar marketData={marketData} totalPnl={totalPnl} totalEquity={totalEquity} totalTrades={allTrades.length} dataStatus={dataStatus} aiState={aiState} />
 
       <main className="flex-1 p-3 md:p-4 space-y-4 relative z-10">
         {/* API Status Banner */}
