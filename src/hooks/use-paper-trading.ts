@@ -193,24 +193,31 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
   });
   const aiCallInFlight = useRef(false);
 
-  // Poll AI prediction every 60s
+  const [aiState, setAiState] = useState<{ signal: "BUY" | "SELL" | "HOLD"; confidence: number; reason: string; timestamp: number }>({
+    signal: "HOLD", confidence: 0, reason: "Initializing", timestamp: 0,
+  });
+
+  // Poll AI prediction every 30s for fresher signals
   useEffect(() => {
     const fetchAI = async () => {
       if (aiCallInFlight.current) return;
       const prices = priceHistory.current;
       if (prices.length < 20) return;
-      
+
       aiCallInFlight.current = true;
       try {
         const { data, error } = await supabase.functions.invoke("ai-predict", {
-          body: { prices: prices.slice(-50), strategy: "ensemble" },
+          body: { prices: prices.slice(-60), strategy: "ensemble" },
         });
         if (!error && data) {
-          aiSignal.current = {
-            signal: data.signal || "HOLD",
-            confidence: data.confidence || 0,
+          const next = {
+            signal: (data.signal || "HOLD") as "BUY" | "SELL" | "HOLD",
+            confidence: Number(data.confidence) || 0,
+            reason: String(data.reason || ""),
             timestamp: Date.now(),
           };
+          aiSignal.current = next;
+          setAiState(next);
         }
       } catch (e) {
         console.warn("AI predict error:", e);
@@ -219,7 +226,7 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
       }
     };
     fetchAI();
-    const interval = setInterval(fetchAI, 60000);
+    const interval = setInterval(fetchAI, 30000);
     return () => clearInterval(interval);
   }, []);
 
@@ -509,5 +516,5 @@ export const usePaperTrading = (btcPrice: number, volume24h: number, activeStrat
   const totalPnl = Object.values(portfolios).reduce((s, p) => s + p.totalPnl, 0);
   const totalEquity = Object.values(portfolios).reduce((s, p) => s + p.equity, 0);
 
-  return { portfolios, allTrades, totalPnl, totalEquity };
+  return { portfolios, allTrades, totalPnl, totalEquity, aiState };
 };
